@@ -8,6 +8,7 @@ import ScanPage from './pages/Scan';
 import NotFound from './pages/NotFound/NotFound';
 
 const WorkbenchPage = lazy(() => import('./pages/Workbench/WorkbenchPage'));
+const BotPage = lazy(() => import('./pages/Bot/BotPage'));
 const SourcesPage = lazy(() => import('./pages/Scan/SourcesPage'));
 const LedgerPage = lazy(() => import('./pages/Ledger'));
 const RulesPage = lazy(() => import('./pages/Rules'));
@@ -38,6 +39,7 @@ const RoutesComponent = () => {
       <Route element={<Layout />}>
         <Route path="runtime" element={<EnvironmentPage />} />
         <Route index element={<ScanPage />} />
+        <Route path="bot" element={page(<BotPage />)} />
         <Route path="sources" element={page(<SourcesPage />)} />
         <Route path="ledger" element={page(<LedgerPage />)} />
         <Route path="rules" element={page(<RulesPage />)} />

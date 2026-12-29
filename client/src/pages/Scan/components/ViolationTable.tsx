@@ -55,35 +55,10 @@ const ResultVerdict = ({ row }: { row: CheckResultRow }) => {
 
 const COLUMNS: TableColumnsType<CheckResultRow> = [
   {
-    title: '商品名称',
-    dataIndex: 'productName',
-    key: 'productName',
-    width: 240,
-
-    ellipsis: true,
-    render: (_value, record) => <TextCell value={record.productName} />,
-  },
-  {
-    title: '部门',
-    dataIndex: 'department',
-    key: 'department',
-    width: 140,
-    ellipsis: true,
-    render: (_value, record) => <TextCell value={record.department} />,
-  },
-  {
-    title: '建档申请人',
-    dataIndex: 'applicant',
-    key: 'applicant',
-    width: 110,
-    ellipsis: true,
-    render: (_value, record) => <TextCell value={record.applicant} />,
-  },
-  {
     title: 'IP 名称',
     dataIndex: 'ipRaw',
     key: 'ipRaw',
-    width: 160,
+    width: 130,
     ellipsis: true,
     render: (_value, record) => <TextCell value={record.ipRaw} mono />,
   },
@@ -91,7 +66,7 @@ const COLUMNS: TableColumnsType<CheckResultRow> = [
     title: '内部产品编码',
     dataIndex: 'internalCode',
     key: 'internalCode',
-    width: 150,
+    width: 134,
     ellipsis: true,
     render: (_value, record) => (
       <TextCell value={record.internalCode} mono />
@@ -115,7 +90,7 @@ const COLUMNS: TableColumnsType<CheckResultRow> = [
     title: '命中规则数',
     dataIndex: 'issueCount',
     key: 'issueCount',
-    width: 104,
+    width: 92,
     render: (_value, record) => (
       <span className="tnum text-[13px] text-foreground">{record.issueCount}</span>
     ),
@@ -128,10 +103,18 @@ const ViolationTable = ({ filter, batchId }: ViolationTableProps) => {
   const resultsQuery = useCheckResults({ ...filter, page, pageSize: PAGE_SIZE }, batchId);
 
   const columns: TableColumnsType<CheckResultRow> = [
-    ...['productName','verdict','internalCode','ipRaw','issueCount','department','applicant','applyDate']
-      .map(key => COLUMNS.find(col => col.key === key)!),
-    { title: '来源表', key: 'sourceTableName', width: 190, ellipsis: true,
-      render: (_, record) => <TextCell value={record.sourceTableName}/> },
+    { title: '商品名称 / 来源表', key: 'product', ellipsis: true,
+      render: (_, row) => <div className="min-w-0">
+        <TextCell value={row.productName} />
+        <span className="block truncate text-[11px] text-muted-foreground" title={row.sourceTableName}>{row.sourceTableName}</span>
+      </div> },
+    ...['verdict','internalCode','ipRaw','issueCount'].map(key => COLUMNS.find(col => col.key === key)!),
+    { title: '建档申请人 / 部门', key: 'creator', width: 136, ellipsis: true,
+      render: (_, row) => <div className="min-w-0">
+        <TextCell value={row.applicant} />
+        <span className="block truncate text-[11px] text-muted-foreground" title={row.department ?? undefined}>{row.department || '未匹配'}</span>
+      </div> },
+    COLUMNS.find(col => col.key === 'applyDate')!,
     {
       title: '操作',
       key: 'action',
@@ -242,7 +225,7 @@ const ViolationTable = ({ filter, batchId }: ViolationTableProps) => {
           rowKey="id"
           size="small"
           loading={resultsQuery.isFetching}
-          scroll={{ x: 1410, y: 520 }}
+          scroll={{ x: 1030, y: 520 }}
           locale={{ emptyText: empty }}
           pagination={{
             current: page,

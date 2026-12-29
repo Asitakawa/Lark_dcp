@@ -10,7 +10,6 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue,
 } from '@client/src/components/ui/select';
 import { Skeleton } from '@client/src/components/ui/skeleton';
 import { useGrayBotSource, useUpdateGrayBotSource } from '@client/src/hooks/useInspection';
@@ -31,7 +30,7 @@ const GrayBotSourceCard = () => {
 
   if (query.isLoading) {
     return (
-      <SectionCard title="灰度机器人默认表" description="仅影响灰度环境下的机器人菜单与私聊点检">
+      <SectionCard title="灰度机器人默认表" description="用于菜单「开始点检」和私聊「点检」">
         <div className="space-y-3">
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-8 w-full max-w-sm" />
@@ -43,7 +42,7 @@ const GrayBotSourceCard = () => {
 
   if (query.isError || !data) {
     return (
-      <SectionCard title="灰度机器人默认表" description="仅影响灰度环境下的机器人菜单与私聊点检">
+      <SectionCard title="灰度机器人默认表" description="用于菜单「开始点检」和私聊「点检」">
         <p role="alert" className="text-[13px] leading-5 text-destructive">
           {getApiErrorMessage(query.error, '无法读取灰度机器人默认表设置。')}
         </p>
@@ -57,16 +56,16 @@ const GrayBotSourceCard = () => {
   const selectedOption = data.options.find((option) => option.key === draft);
   const saving = update.isPending;
   const disabled = saving || mode === 'stopped';
-  const statusLabel = data.effectiveStatus === 'missing'
+  const statusLabel = data.effectiveReason && data.effectiveStatus === 'ready' && data.effectiveEnabled ? '不可用' : data.effectiveStatus === 'missing'
     ? '未接入'
-    : data.effectiveStatus === 'ready' && data.effectiveEnabled
+    : data.effectiveStatus === 'ready' && data.effectiveEnabled && !data.effectiveReason
       ? SOURCE_TABLE_STATUS_LABELS.ready
       : data.effectiveStatus === 'removed'
         ? SOURCE_TABLE_STATUS_LABELS.removed
         : data.effectiveStatus === 'pending'
           ? SOURCE_TABLE_STATUS_LABELS.pending
           : !data.effectiveEnabled ? '已停用' : SOURCE_TABLE_STATUS_LABELS[data.effectiveStatus];
-  const statusTone = data.effectiveStatus === 'ready' && data.effectiveEnabled
+  const statusTone = data.effectiveStatus === 'ready' && data.effectiveEnabled && !data.effectiveReason
     ? 'border-status-pass/35 bg-status-pass/10 text-status-pass'
     : 'border-status-warn/35 bg-status-warn/10 text-status-warn';
 
@@ -100,12 +99,7 @@ const GrayBotSourceCard = () => {
   return (
     <SectionCard
       title="灰度机器人默认表"
-      description="仅影响灰度环境下的机器人菜单「开始点检」和普通私聊「点检」"
-      actions={(
-        <span className="rounded-sm border border-border px-1.5 py-px text-[11px] leading-4 text-muted-foreground">
-          仅灰度机器人
-        </span>
-      )}
+      description="用于菜单「开始点检」和私聊「点检」"
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/30 px-3 py-2.5">
@@ -113,9 +107,6 @@ const GrayBotSourceCard = () => {
             <p className="text-[11px] leading-4 text-muted-foreground">当前有效表</p>
             <p className="break-words text-[13px] leading-5 font-medium text-foreground">
               {data.effectiveName}
-              <span className="rule-mono ml-2 text-[11px] font-normal text-muted-foreground">
-                {data.effectiveKey}
-              </span>
             </p>
           </div>
           <span className={cn('inline-flex items-center rounded-sm border px-1.5 py-px text-[11px] leading-4', statusTone)}>
@@ -129,7 +120,7 @@ const GrayBotSourceCard = () => {
         </div>
 
         <div className="flex w-full flex-wrap items-end gap-2">
-          <div className="w-full min-w-0 space-y-1 sm:w-auto">
+          <div className="w-full min-w-0 space-y-1 sm:w-auto max-w-full sm:flex-1">
             <label htmlFor="gray-bot-source" className="block text-[12px] leading-4 text-muted-foreground">
               选择默认表
             </label>
@@ -138,8 +129,10 @@ const GrayBotSourceCard = () => {
               disabled={disabled || data.options.length === 0}
               onValueChange={setDraft}
             >
-              <SelectTrigger id="gray-bot-source" size="sm" className="w-full min-w-0 sm:w-96" aria-label="灰度机器人默认表">
-                <SelectValue placeholder={data.options.length ? '请选择已启用且已就绪的表' : '当前没有可选表'} />
+              <SelectTrigger id="gray-bot-source" size="sm" className="w-full min-w-0 sm:w-96 max-w-full sm:!w-full" aria-label="灰度机器人默认表">
+                <span className="truncate text-[13px]">
+                  {selectedOption ? selectedOption.name : data.options.length ? '选择要使用的数据表' : '当前没有可选表'}
+                </span>
               </SelectTrigger>
               <SelectContent>
                 {data.options.map((option) => (
@@ -178,7 +171,7 @@ const GrayBotSourceCard = () => {
         )}
 
         <p className="text-[11px] leading-5 text-muted-foreground">
-          未设置时使用测试表 archive_26；清除设置回退测试表，不会自动切换其他表。仅可选已启用、已就绪且身份校验通过的测试表或正式表只读，复制表或不可信来源不可选。试运行、正式生产、定时任务与手动选表不受影响，回执仍按现有灰度通知策略仅发给发起人。
+          未指定时使用测试表。目标表失效会停止点检，不影响定时任务和其他环境。
         </p>
       </div>
     </SectionCard>

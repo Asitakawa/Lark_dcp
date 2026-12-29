@@ -240,7 +240,7 @@ const CumulativeLedger = ({
 
   if (scope?.kind === 'none') {
     return (
-      <div className="mx-auto w-full max-w-[1440px] space-y-4 p-4 sm:p-6">
+      <div className="min-w-0 space-y-3">
         <PageHeader
           title="问题台账"
           description="优先处理待确认与待修正问题"
@@ -265,7 +265,7 @@ const CumulativeLedger = ({
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-4 p-4 sm:p-6">
+    <div className="min-w-0 space-y-3">
       <PageHeader
         title="问题台账"
         description={issuesQuery.isSuccess
@@ -286,7 +286,7 @@ const CumulativeLedger = ({
         }
       />
 
-      <ScopeBadge scope={scope} />
+      {scope?.kind !== 'all' && <ScopeBadge scope={scope} />}
 
       <DepartmentFollowups />
 
@@ -407,11 +407,10 @@ export default function LedgerPage(){
   const [params,setParams]=useSearchParams();
   const batchView=params.get('view')==='batch';
   return <div className="mx-auto w-full max-w-[1440px]">
-    <div className="flex gap-4 border-b border-border px-4 pt-3 sm:px-6">
+    <nav className="desk-tabs" aria-label="台账范围">
       <button
         type="button"
         aria-pressed={!batchView}
-        className={'border-b-2 px-0.5 pb-2 text-[13px] transition-colors ' + (!batchView ? 'border-primary font-medium text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}
         onClick={()=>{if (batchView) setParams({});}}
       >
         累计台账
@@ -419,12 +418,11 @@ export default function LedgerPage(){
       <button
         type="button"
         aria-pressed={batchView}
-        className={'border-b-2 px-0.5 pb-2 text-[13px] transition-colors ' + (batchView ? 'border-primary font-medium text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}
         onClick={()=>{if (!batchView) setParams({view:'batch'});}}
       >
         批次结果
       </button>
-    </div>
+    </nav>
     <PeriodLedger batchView={batchView} />
   </div>;
 }

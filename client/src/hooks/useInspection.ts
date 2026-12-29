@@ -302,11 +302,16 @@ export const useRetireSourceTable = () => {
 };
 
 export const useUpdateSettings = () => {
-  const invalidate = useInvalidateInspection();
+  const client = useQueryClient();
   return useMutation({
     mutationFn: (payload: SettingsUpdateRequest) => updateSettings(payload),
     retry: false,
-    onSuccess: invalidate,
+    onSuccess: async data => {
+      await client.cancelQueries({ queryKey: ['inspection', 'settings'] });
+      client.setQueryData(['inspection', 'settings'], data);
+      await client.invalidateQueries({ queryKey: ['runtime'] });
+    },
+    onError: () => client.invalidateQueries({ queryKey: ['inspection', 'settings'] }),
   });
 };
 

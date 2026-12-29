@@ -1,10 +1,12 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, ClipboardList, Clock3, ListChecks, LoaderCircle, ScanLine, Search, SlidersHorizontal } from 'lucide-react';
+import { ChartColumn, ArrowUpRight, Clock3, MailCheck, LoaderCircle, ScanLine, Search, SlidersHorizontal } from 'lucide-react';
 import { formatCount as n, formatDateTime, formatDuration, formatPercent } from '../../../utils/format';
 import { RULE_ENGINE_LABELS, TRIGGER_TYPE_LABELS, VERDICT_LABELS, VERDICTS, type OverviewPayload, type CheckResultQuery } from '@shared/api.interface';
 import { rowSelectionDisplay } from '@shared/row-selection';
 import { useSourceTables } from '../../../hooks/useInspection';
+import { DeliveryPanel } from '../../../components/DeliveryPanel';
+import { deliveryStatus, retryDelivery } from '../../../api/inspection';
 import ReportBanner from './ReportBanner';
 import ViolationTable from './ViolationTable';
 import ScanStatusTag from './ScanStatusTag';
@@ -38,41 +40,25 @@ const issueItems = (data: OverviewPayload) => [
 ];
 
 function LedgerQueue({ ledger }: Pick<OverviewPayload, 'ledger'>) {
-  const entries = [
-    { label: '待确认', count: ledger.pendingConfirm, href: '/ledger?status=pending_confirm', icon: ListChecks },
-    { label: '待修正', count: ledger.pendingFix, href: '/ledger?status=pending_fix', icon: ClipboardList },
-  ];
-  return (
-    <section className="rounded-2xl border border-primary/15 bg-accent/45 p-4 sm:p-5">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-semibold text-foreground">累计待处理</h2>
-        <Link to="/ledger" className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline">
-          问题台账 <ArrowUpRight className="size-3.5" />
-        </Link>
-      </div>
-      <div className="divide-y divide-primary/10">
-        {entries.map(({ label, count, href, icon: Icon }) => (
-          <Link key={href} to={href} className="group flex min-h-14 items-center gap-3 py-2 text-[13px] text-foreground transition-colors hover:text-primary">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-card text-primary">
-              <Icon className="size-4" />
-            </span>
-            <span>{label}</span>
-            <b className="tnum ml-auto text-[19px] font-semibold">{n(count)}</b>
-            <ArrowRight className="size-4 shrink-0 text-muted-foreground/80 transition-transform group-hover:translate-x-0.5" />
-          </Link>
-        ))}
-      </div>
-      <p className="pt-2 text-[12px] text-muted-foreground">跨批次、全部申请，按问题项数统计。</p>
-    </section>
-  );
+  return <section className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 md:block md:px-5 md:py-4">
+    <Link to="/ledger" className="flex items-center justify-between text-xs text-muted-foreground hover:text-primary">
+      累计待处理 <ArrowUpRight size={15} />
+    </Link>
+    <div className="flex gap-3 md:mt-2 md:grid md:grid-cols-2 md:divide-x">
+      {([['待确认',ledger.pendingConfirm,'pending_confirm'],['待修正',ledger.pendingFix,'pending_fix']] as const).map(([label,count,status])=>
+        <Link key={status} to={'/ledger?status='+status} className="text-xs md:last:pl-5 hover:text-primary">
+          {label}<b className="tnum ml-1 text-base font-semibold md:mt-1 md:ml-0 md:block md:text-xl">{n(count)}</b>
+        </Link>)}
+    </div>
+  </section>;
 }
 
-function Results({ data }: { data: OverviewPayload }) {
+type View = 'detail' | 'analysis' | 'delivery' | 'history';
+function Results({ data, view, showDetail }: { data: OverviewPayload; view: View; showDetail: () => void }) {
   const {kpi: k, ledger} = data;
   const [filter, setFilter] = useState<CheckResultQuery>({});
   const [keyword, setKeyword] = useState('');
   const [department, setDepartment] = useState(false);
-  const detailHeading = useRef<HTMLHeadingElement>(null);
   const sources = useSourceTables().data ?? [];
   const rules = data.ruleStats.filter(r => r.hitCount > 0).sort((a,b) => b.hitCount-a.hitCount);
   const ranks = department ? data.deptStats.filter(d => d.errorRows).sort((a,b) => b.errorRows-a.errorRows).map(d => ({key:d.department, title:d.department, value:d.errorRows}))
@@ -82,13 +68,14 @@ function Results({ data }: { data: OverviewPayload }) {
   const activeFilterCount = [filter.verdict || filter.hasUndetermined, filter.ruleCode, filter.sourceTableId, filter.department].filter(Boolean).length;
   const hasFilters = activeFilterCount > 0 || Boolean(filter.keyword || filter.suspectOnly);
   const scan = data.latestScan!;
-  return <div className="space-y-4">
-    <div className="grid gap-3 lg:grid-cols-[minmax(0,2.3fr)_minmax(15rem,1fr)]">
+  if (view==='delivery') return <DeliveryPanel scanId={scan.id} load={deliveryStatus} retry={retryDelivery}/>;
+  return <div className="space-y-3">
+    <div className="grid gap-3 md:grid-cols-[minmax(0,2.3fr)_minmax(14rem,1fr)]">
       <ReportBanner kpi={k} />
       <LedgerQueue ledger={ledger} />
     </div>
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
+      {view==='analysis' ? <div className="grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <section className="min-w-0 p-4 sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-[15px] font-semibold text-foreground">本批问题分布</h2>
@@ -124,21 +111,22 @@ function Results({ data }: { data: OverviewPayload }) {
               onClick={() => {
                 setKeyword('');
                 setFilter(department ? {department:item.key} : {ruleCode:item.key});
-                detailHeading.current?.focus({ preventScroll: true });
-                detailHeading.current?.scrollIntoView({ block: 'nearest' });
+                showDetail();
               }}>
               <span className="truncate">{item.title}</span><b>{n(item.value)} 行</b>
               <span className="inspect-track"><span style={{width: (100*item.value/ranks[0].value)+'%'}}/></span>
             </button>)}
           </div>
         </section>
-      </div>
-      <section className="border-t border-border">
+      </div> : <section>
         <div className="p-4 pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 ref={detailHeading} tabIndex={-1} className="scroll-m-5 text-[15px] font-semibold text-foreground">本批点检明细</h2>
+              <h2 className="scroll-m-5 text-[15px] font-semibold text-foreground">本批点检明细</h2>
+              {Boolean(k.errorRows || k.undeterminedItems) && <Link to={'/ledger?view=batch&scanId='+encodeURIComponent(scan.id)}
+                className="inline-flex items-center gap-1 text-xs text-primary">查看本批问题 <ArrowUpRight size={14}/></Link>}
             </div>
+            {filter.ruleCode && <button className="text-xs text-primary" onClick={()=>change({ruleCode:undefined})}>{filter.ruleCode} ×</button>}
             {hasFilters && <button className="text-[12px] text-primary hover:underline" onClick={reset}>清空筛选</button>}
           </div>
           <div className="mt-3 flex flex-wrap items-start gap-2">
@@ -195,22 +183,26 @@ function Results({ data }: { data: OverviewPayload }) {
           {filter.department && <button className="mt-2 text-[12px] text-primary" onClick={()=>change({department:undefined})}>{filter.department} ×</button>}
         </div>
         <ViolationTable key={JSON.stringify(filter)} filter={filter} batchId={scan.id}/>
-      </section>
+      </section>}
     </div>
   </div>;
 }
 
 export default function Report({ data, busy }: Props) {
-  const [history,setHistory] = useState(false);
+  const [view, select] = useState<View>('detail');
   const scan = data.latestScan;
   if (!scan) return null;
   const emptyBatch = scan.status === 'success' && data.kpi.rowsChecked === 0;
   return <div id="latest-result" className="space-y-3">
-    <div className="inspect-tabs">
-      <button aria-pressed={!history} onClick={()=>setHistory(false)}><ScanLine size={15}/>本批结果</button>
-      <button aria-pressed={history} onClick={()=>setHistory(true)}><Clock3 size={15}/>历史趋势</button>
-    </div>
-    {history ? <History data={data}/> : <>
+    <nav className="desk-tabs" aria-label="点检报告">
+      <button aria-pressed={view==='detail'} onClick={()=>select('detail')}><ScanLine size={15}/>本批结果</button>
+      {scan.status==='success' && !emptyBatch && <>
+        <button aria-pressed={view==='analysis'} onClick={()=>select('analysis')}><ChartColumn size={15}/>问题分析</button>
+        <button aria-pressed={view==='delivery'} onClick={()=>select('delivery')}><MailCheck size={15}/>送达记录</button>
+      </>}
+      <button aria-pressed={view==='history'} onClick={()=>select('history')}><Clock3 size={15}/>历史趋势</button>
+    </nav>
+    {view==='history' ? <History data={data}/> : <>
       <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground">
         {emptyBatch
           ? <span className="rounded-sm border border-border bg-muted px-2 py-0.5 font-medium text-foreground">无匹配记录</span>
@@ -253,7 +245,7 @@ export default function Report({ data, busy }: Props) {
             </p>
           </section>
         )
-        : <Results data={data} />}
+        : <Results data={data} view={view} showDetail={()=>select('detail')} />}
     </>}
   </div>;
 }

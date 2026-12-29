@@ -47,13 +47,13 @@ export function DeliveryPanel({ scanId, load, retry }: Props) {
   const sent = items.filter(item => item.status === 'sent').length;
   return (
     <section aria-label="机器人投递记录" className="rounded-lg border border-border bg-card px-4 py-3 text-[12px]">
-      <details>
+      <details open>
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 text-muted-foreground">
           <span className="font-medium text-foreground">送达记录</span>
           <span className="tnum">
             {items.length ? `已发送 ${sent} / ${items.length} 条` : busy ? '读取中…' : '暂无你的投递记录'}
           </span>
-          <span className="ml-auto text-primary">查看收件人</span>
+          <span className="ml-auto text-primary">展开或收起</span>
         </summary>
         <div className="mt-3 border-t border-border pt-3">
           <div className="flex items-center justify-between gap-2">

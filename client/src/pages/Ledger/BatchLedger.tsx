@@ -33,7 +33,7 @@ export default function BatchLedger() {
   const batches = useQuery({ queryKey: ['inspection', 'batches', revision], queryFn: fetchBatches });
   const batch = selected ? batches.data?.find((b) => b.id === selected) : batches.data?.[0];
   return (
-    <section className="space-y-4 p-4 sm:p-6">
+    <section className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">批次结果</h2>

@@ -351,7 +351,6 @@ export class InspectionController {
   async settings(@Req() req: Request): Promise<SettingsPayload> {
     const admin=adminContext.getStore()?.miaodaUserId===req.userContext.userId;
     if (admin) {
-    await this.settingsService.ensureDefaults();
     await this.settingsService.ensureNotifyRecipient({
       id: req.userContext.userId,
       name: actorOf(req),
@@ -390,6 +389,8 @@ export class InspectionController {
       followupDays: settings.followupDays,
       followupTime: settings.followupTime,
       followupEnabled: settings.followupEnabled,
+      botCommandsEnabled: settings.botCommandsEnabled,
+      botEvents: settings.botEvents,
       bot: {
         enabled: settings.botEnabled,
         pushOnManual: settings.botPushOnManual,

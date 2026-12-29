@@ -245,7 +245,7 @@ test('menu preserves Miaoda app context through lookup, scan and private feedbac
       seen.push([current(), id, '范围选择卡片']);
       return { success: true };
     },
-  }, { setValue: async () => {} }, {administrator:async id=>isGrayUser(id)?GRAY_USER:null,current:async()=>({mode:'gray',revision:'test'})});
+  }, { setValue: async () => {}, getValue: async () => null }, {administrator:async id=>isGrayUser(id)?GRAY_USER:null,current:async()=>({mode:'gray',revision:'test'})});
   const claimed = new Set();
   handler.claim = async id => !claimed.has(id) && Boolean(claimed.add(id));
   const command = { sender: '', openId: 'ou_owner', messageId: 'menu:1', requestedAll: true };
@@ -332,7 +332,7 @@ function botEventsFixture(rows, trigger, options = {}) {
   };
   const settings = {
     setValue: async () => {},
-    ...(options.setting !== undefined ? { getValue: async () => options.setting } : {}),
+    getValue: async key => key === 'bot_commands_enabled' ? options.commands ?? null : options.setting ?? null,
   };
   const runtime = {
     administrator: async id => id === GRAY_USER.miaodaUserId ? GRAY_USER : null,
@@ -353,6 +353,17 @@ const sendScope = async (fixture, requestedTest = false, requestedRows) => fixtu
 const sendPrivate = async (fixture, requestedTest = false, requestedAll = true) => fixture.handler.accept(fixture.app, {
   sender: 'employee-owner', messageId: 'msg:' + Math.random(),
   ...(requestedTest ? { requestedTable: 'test' } : {}), ...(requestedAll ? { requestedAll: true } : {}),
+});
+
+test('关闭机器人点检后菜单、私聊和已有范围卡片都不能启动任务或投递', async () => {
+  const fixture = botEventsFixture([], () => { throw new Error('unexpected scan'); }, {commands:'false'});
+  await sendMenu(fixture);
+  await sendPrivate(fixture, false, false);
+  await sendPrivate(fixture);
+  await sendScope(fixture, false, '2-8');
+  assert.deepEqual(fixture.pickers, []);
+  assert.deepEqual(fixture.triggerCalls, []);
+  assert.deepEqual(fixture.feedbacks, []);
 });
 
 test('robot menu failure reports disabled target table with mode, name, reason and manage data source action', async () => {

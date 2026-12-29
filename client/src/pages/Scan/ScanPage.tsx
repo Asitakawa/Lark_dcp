@@ -2,7 +2,7 @@ import { useRuntime } from '../../components/Runtime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleAlert, LoaderCircle, ScanLine } from 'lucide-react';
 import { toast } from 'sonner';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import EmptyBlock from '@client/src/components/biz/EmptyBlock';
 import PageHeader from '@client/src/components/biz/PageHeader';
@@ -13,8 +13,6 @@ import { useLatestScan } from '@client/src/hooks/useInspection';
 import { useMeScope, useOverview, useTriggerScan } from '@client/src/hooks/useInspection';
 import { getApiErrorMessage } from '@client/src/lib/api-error';
 
-import { DeliveryPanel } from '@client/src/components/DeliveryPanel';
-import { deliveryStatus, retryDelivery } from '@client/src/api/inspection';
 import type { InspectionScope } from '@shared/inspection-trial';
 import type { ScanStatus } from '@shared/api.interface';
 
@@ -23,7 +21,6 @@ import ScanSkeleton from './components/ScanSkeleton';
 import ScanControlPanel from './components/ScanControlPanel';
 
 import ScanScopeDialog from '@client/src/components/biz/ScanScopeDialog';
-import SettingsSheet from './components/SettingsSheet';
 const ScanPage = () => {
   const {mode,admin} = useRuntime();
   const { data, isLoading, isError, error, refetch } = useOverview();
@@ -45,7 +42,7 @@ const ScanPage = () => {
       setSearchParams(next, { replace: true });
     }
   }, [fromBot, searchParams, setSearchParams]);
-  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const navigate = useNavigate();
   const baselineScanId = useRef<string | null>(null);
 
   const latestScan = data?.latestScan ?? null;
@@ -141,7 +138,7 @@ const ScanPage = () => {
           selectedScope={selectedScope}
           selectedTables={selectedTables}
           onOpenScan={() => setScopeOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => navigate('/bot')}
         />
       )}
       {scope?.kind !== 'all' && <ScopeBadge scope={scope} />}
@@ -181,13 +178,7 @@ const ScanPage = () => {
               description={admin ? '点击「开始点检」选择数据表和范围，可先只读预览。' : '点检完成后将在这里显示结果。'}
             />
           ) : (
-            <Report data={data} busy={busy} />
-          )}
-          {admin && latestStatus === 'success' && data.kpi.rowsChecked > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">送达记录按整批结果展示。</p>
-              <DeliveryPanel scanId={latestScanId} load={deliveryStatus} retry={retryDelivery} />
-            </div>
+            <Report key={latestScanId} data={data} busy={busy} />
           )}
         </div>
       )}
@@ -195,8 +186,7 @@ const ScanPage = () => {
       {admin && <ScanScopeDialog open={scopeOpen || (fromBot && !busy)}
         onOpenChange={open => updateScopeOpen(open)} pending={isPending}
         initialScope={selectedScope} onSelectionChange={handleSelectionChange}
-        onConfirm={handleScan} onConfigure={() => { updateScopeOpen(false); setSettingsOpen(true); }} />}
-      <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} />
+        onConfirm={handleScan} onConfigure={() => navigate('/sources')} />}
     </div>
   );
 };

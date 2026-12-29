@@ -715,23 +715,32 @@ export class SettingsUpdateDto implements SettingsUpdateRequest {
   baselineDate?: string;
 
   @IsOptional()
+  @Transform(({ obj, key }) => obj[key])
   @IsBoolean()
   scheduleEnabled?: boolean;
 
   @IsOptional()
   @IsString()
-  @Matches(/^\d{2}:\d{2}$/)
+  @Matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
   scheduleTime?: string;
 
   @IsOptional()
+  @Transform(({ obj, key }) => obj[key])
   @IsBoolean()
   feishuNotifyEnabled?: boolean;
 
   @IsOptional()
+  @Transform(({ obj, key }) => obj[key])
   @IsBoolean()
   botEnabled?: boolean;
 
   @IsOptional()
+  @Transform(({ obj, key }) => obj[key])
+  @IsBoolean()
+  botCommandsEnabled?: boolean;
+
+  @IsOptional()
+  @Transform(({ obj, key }) => obj[key])
   @IsBoolean()
   botPushOnManual?: boolean;
 
@@ -763,10 +772,11 @@ export class SettingsUpdateDto implements SettingsUpdateRequest {
 
   @IsOptional()
   @IsString()
-  @Matches(/^\d{2}:\d{2}$/)
+  @Matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
   followupTime?: string;
 
   @IsOptional()
+  @Transform(({ obj, key }) => obj[key])
   @IsBoolean()
   followupEnabled?: boolean;
 }

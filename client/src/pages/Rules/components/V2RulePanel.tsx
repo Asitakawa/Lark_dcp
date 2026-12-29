@@ -213,7 +213,7 @@ const V2RulePanel = () => {
         </label>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div key={group+':'+customOnly+':'+query} className="max-h-[min(62dvh,700px)] overflow-y-auto rounded-lg border border-border bg-card" aria-label="可滚动的规则清单" role="region" tabIndex={0}>
         {rules.length === 0 ? (
           <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">
             {customOnly && !customRules.length ? '尚无自定义规则。可按分类限定范围，再检查编码、IP 名称等字段。' : '没有符合条件的规则'}
@@ -223,7 +223,7 @@ const V2RulePanel = () => {
           const updating = ruleMutation.isPending && ruleMutation.variables.code === rule.code;
           return (
             <details key={rule.code} ref={rule.code === savedCode ? savedEntry : undefined}
-              className="group scroll-mt-24 border-b border-border last:border-b-0">
+              className="group scroll-mt-2 border-b border-border last:border-b-0">
               <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2.5 transition-colors hover:bg-muted/40 sm:flex-nowrap sm:px-4">
                 <RuleStamp code={rule.code} />
                 <span className="min-w-0 break-words text-[13px] font-medium text-foreground [overflow-wrap:anywhere] sm:max-w-[35%]">{rule.name}</span>

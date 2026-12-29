@@ -5,7 +5,7 @@ import { PG_DATABASE, type PostgresJsDatabase } from '@lark-apaas/fullstack-nest
 import { eq, notLike, or } from 'drizzle-orm';
 
 import { appSetting } from '@server/database/schema';
-import type { NotifyRecipientMode, SettingsUpdateRequest } from '@shared/api.interface';
+import type { NotifyRecipientMode, SettingsPayload, SettingsUpdateRequest } from '@shared/api.interface';
 import {
   FOLLOWUP_DEFAULT_DAYS,
   FOLLOWUP_DEFAULT_TIME,
@@ -16,7 +16,32 @@ import { DEFAULT_BASELINE_DATE, STANDARD_VERSION } from './source-config';
 import { recipient, adminContext } from './gray-policy';
 import { loadRuleEngine, loadV2RuleConfig } from '../inspection-v2/v2-config';
 
+// Only expose known state labels and timestamps. Raw platform event data stays private.
+const connectionLabels: Record<string, string> = {
+  connected: '连接成功', disabled: '平台未启用事件订阅', starting: '正在连接',
+  credentials_missing: '应用凭据未就绪', connection_failed: '连接失败', startup_failed: '启动失败',
+};
+const menuLabels: Record<string, string> = {
+  duplicate: '重复事件已忽略', commands_disabled: '机器人点检已关闭', mapping_failed: '身份校验失败',
+  trigger_or_feedback_failed: '点检或回执失败', '范围选择卡片已发送': '范围选择卡片已发送',
+  '范围选择卡片未送达': '范围选择卡片未送达', '点检已暂停': '点检已暂停',
+  '已开始点检，回执已发送': '开始回执已发送', '点检未启动，回执已发送': '点检未启动',
+};
+
+export function botEventStatus(raw: string | undefined, kind: 'connection' | 'menu') {
+  if (!raw) return null;
+  try {
+    const { status, at } = JSON.parse(raw);
+    if (typeof status !== 'string' || typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return null;
+    const labels = kind === 'connection' ? connectionLabels : menuLabels;
+    const label = Object.hasOwn(labels, status) ? labels[status] : '状态待核实';
+    return { at: new Date(at).toISOString(), label, warning: !['connected', '范围选择卡片已发送', '已开始点检，回执已发送', 'duplicate'].includes(status) };
+  } catch { return null; }
+}
+
 export interface SettingValues {
+  botCommandsEnabled: boolean;
+  botEvents: SettingsPayload['botEvents'];
   baselineDate: string;
   scheduleEnabled: boolean;
   scheduleOwner: string;
@@ -134,6 +159,11 @@ export class SettingsService {
       lastDictSyncAt: values.last_dict_sync_at ?? null,
       standardVersion: STANDARD_VERSION,
       baseWebOrigin: values.base_web_origin?.trim() || null,
+      botCommandsEnabled: values.bot_commands_enabled !== 'false',
+      botEvents: {
+        connection: botEventStatus(values.inspection_bot_connection, 'connection'),
+        menu: botEventStatus(values.inspection_bot_menu_status, 'menu'),
+      },
       botEnabled: values.bot_enabled !== 'false',
       botPushOnManual: values.bot_push_on_manual === 'true',
       botReceiverUserId: recipient().miaodaUserId,
@@ -183,6 +213,9 @@ export class SettingsService {
       if (payload.notifyRecipientMode === 'self' && actor?.id) {
         await this.setValue('notify_recipients', JSON.stringify([{ id: actor.id, name: actor.name }]));
       }
+    }
+    if (typeof payload.botCommandsEnabled === 'boolean') {
+      await this.setValue('bot_commands_enabled', String(payload.botCommandsEnabled));
     }
     if (typeof payload.botEnabled === 'boolean') {
       await this.setValue('bot_enabled', payload.botEnabled ? 'true' : 'false');
@@ -244,9 +277,9 @@ export class SettingsService {
   async ensureDefaults(): Promise<void> {
     const rows = await this.db.select().from(appSetting).where(eq(appSetting.settingKey, 'baseline_date'));
     if (rows.length === 0) {
-      for (const [key, value] of Object.entries(DEFAULTS)) {
-        await this.setValue(key, value);
-      }
+      // A first scan must not replace settings already saved by an administrator.
+      await this.db.insert(appSetting).values(Object.entries(DEFAULTS).map(([settingKey, settingValue]) =>
+        ({ settingKey, settingValue }))).onConflictDoNothing();
     }
   }
 }

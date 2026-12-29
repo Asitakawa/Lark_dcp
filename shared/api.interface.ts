@@ -715,7 +715,15 @@ export interface PeopleRow {
   feishuReady: boolean;
 }
 
+export interface BotEventStatus {
+  at: string;
+  label: string;
+  warning: boolean;
+}
+
 export interface SettingsPayload {
+  botCommandsEnabled: boolean;
+  botEvents: { connection: BotEventStatus | null; menu: BotEventStatus | null };
   ruleEngine: RuleEngine;
   v2RuleVersion: string;
   v2RuleVersionLabel: string;
@@ -747,6 +755,7 @@ export interface SettingsUpdateRequest {
   notifyRecipientMode?: NotifyRecipientMode;
   baseWebOrigin?: string;
   botEnabled?: boolean;
+  botCommandsEnabled?: boolean;
   botPushOnManual?: boolean;
   botReceiverUserId?: string;
   botReceiverName?: string;

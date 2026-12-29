@@ -153,3 +153,70 @@ test('催办请求从前端 API 到 Nest 校验与控制器，勾选顺序、问
   }
   assert.deepEqual(calls, [[selected, scope, revision], [['甲'], scope, revision]]);
 });
+
+const botContext = { current: null, getStore() { return this.current; } };
+const { SettingsService, botEventStatus } = load('server/modules/inspection/settings.service', {
+  '@server/database/schema': {}, '@lark-apaas/fullstack-nestjs-core': { PG_DATABASE:'offline' },
+  '@shared/api.interface': load('shared/api.interface'),
+  './runtime-policy': { parseRuntime: () => ({mode:'gray'}) },
+  './gray-policy': { adminContext:botContext, recipient:()=>({miaodaUserId:'1',name:'示例管理员'}) },
+});
+
+test('机器人设置经前端、DTO、控制器保存并回显，读取不写入，关闭指令不改推送或定时', async () => {
+  const values = {schedule_enabled:'true',schedule_time:'08:30',bot_enabled:'true',bot_push_on_manual:'false'};
+  const service = new SettingsService(null, {});
+  const writes = [];
+  service.getAll = async () => ({ ...values });
+  service.setValue = async (k,v) => { writes.push(k); values[k]=v; };
+  await assert.rejects(service.updateSettings({botCommandsEnabled:false}, {id:'1'}), /管理员/);
+  assert.equal((await service.getSettings()).botCommandsEnabled, true);
+  assert.deepEqual(writes,[]);
+  const ctrl = Object.create(InspectionController.prototype);
+  ctrl.settingsService = service;
+  ctrl.settings = () => service.getSettings();
+  let intercept;
+  const api = load('client/src/api/inspection', {
+    '@lark-apaas/client-toolkit/utils/getAxiosForBackend': {
+      axiosForBackend: {
+        interceptors:{request:{use:fn=>{intercept=fn;}}},
+        patch: async (url, payload) => {
+          assert.equal(url, '/api/inspection/'+Reflect.getMetadata(PATH_METADATA,ctrl.updateSettings));
+          const {headers}=intercept({url,method:'patch',headers:new Map()});
+          assert.equal(headers.get('x-inspection-revision'),revision);
+          const checked=await body(payload,dto.SettingsUpdateDto);
+          return {status:200,data:await ctrl.updateSettings(req,checked)};
+        },
+      },
+    },
+  });
+  api.bindRevision(revision);
+  botContext.current={miaodaUserId:'1',role:'admin'};
+  try {
+    const config=await api.updateSettings({botCommandsEnabled:false});
+    assert.equal(config.botCommandsEnabled,false);
+    assert.equal(config.botEnabled,true);
+    assert.equal(config.scheduleEnabled,true);
+    assert.deepEqual(writes,['bot_commands_enabled']);
+    const next=await api.updateSettings({botEnabled:false,botPushOnManual:true,scheduleTime:'16:30'});
+    assert.equal(next.scheduleTime,'16:30');
+    assert.equal(next.botEnabled,false);
+    assert.equal(next.botPushOnManual,true);
+    assert.equal(next.botCommandsEnabled,false);
+    for (const invalid of [{botCommandsEnabled:'false'},{botEnabled:1},{scheduleEnabled:'true'},
+        {scheduleTime:'24:00'},{followupTime:'19:99'},{followupDays:0}]){
+      await assert.rejects(api.updateSettings(invalid),/Bad Request/);
+    }
+    assert.equal((await api.updateSettings({botCommandsEnabled:true})).botCommandsEnabled,true);
+  }finally{botContext.current=null;}
+});
+
+test('只显示最近一次机器人连接与菜单事件，缺失、损坏或未知值不能当成在线或泄漏原文', () => {
+  const at='2026-12-28T00:00:00.000Z';
+  const event=status=>JSON.stringify({at,status,extra:'private'});
+  assert.deepEqual(botEventStatus(event('connected'),'connection'),{at,label:'连接成功',warning:false});
+  assert.deepEqual(botEventStatus(event('commands_disabled'),'menu'),{at,label:'机器人点检已关闭',warning:true});
+  assert.deepEqual(botEventStatus(event('private'),'menu'),{at,label:'状态待核实',warning:true});
+  for (const raw of [undefined,'{', 'null', '{"at":"invalid","status":"connected"}']) {
+    assert.equal(botEventStatus(raw,'connection'),null);
+  }
+});

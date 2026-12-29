@@ -149,6 +149,8 @@ export class InspectionBotEvents implements OnApplicationBootstrap, OnModuleDest
       if (!employee || !acceptsActor(id,employee,command.sender,open,command.openId)) return;
       if (!await this.claim(command.messageId)) return record('duplicate');
       stage='trigger_or_feedback';
+      // Covers menus, private messages and actions on cards issued before the change.
+      if (await this.settings.getValue('bot_commands_enabled') === 'false') return record('commands_disabled');
       const result = await adminContext.run(admin, () =>
         command.requestedAll || command.requestedRows
           ? this.scanAndAcknowledge(

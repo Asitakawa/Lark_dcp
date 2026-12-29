@@ -82,15 +82,18 @@ const ScanScopeDialog = ({
   );
   const [selected, setSelected] = useState<string[]>([]);
   const includesCopy = selected.some(isMappingCopy);
-  const canNotify = notifications && !includesCopy && selected.length > 0;
+  const manualSummary = recipientCount > 0 || settingsQuery.data?.bot?.pushOnManual === true;
+  const hasDelivery = manualSummary || mode === 'prod';
+  const canNotify = notifications && hasDelivery && !includesCopy && selected.length > 0;
   const engine = settingsQuery.data?.ruleEngine ?? 'v2';
   const ruleVersionText = engine === 'v2'
     ? settingsQuery.data?.v2RuleVersionLabel ?? 'V2 修订稿规则'
     : '旧版规则（当前生效）';
 
   useEffect(() => {
-    if (includesCopy || !notifications) setNotify(false);
-  }, [includesCopy, notifications]);
+    if (includesCopy || !notifications || !hasDelivery) setNotify(false);
+    setNotifyConfirmed(false);
+  }, [includesCopy, notifications, hasDelivery, manualSummary, recipientCount]);
 
   useEffect(() => {
     if (open && !wasOpen.current) {
@@ -360,6 +363,8 @@ const ScanScopeDialog = ({
                 <p className="mt-1 text-muted-foreground">消息推送已关闭：本次仅保存报告，不发送通知。</p>
               ) : includesCopy ? (
                 <p className="mt-1 text-muted-foreground">包含复制映射表：本次仅保存报告，不发送通知。</p>
+              ) : !hasDelivery ? (
+                <p className="mt-1 text-muted-foreground">本次仅保存结果。请在机器人设置中开启手动点检汇总，或指定结果通知人。</p>
               ) : (
                 <>
                   <label className="mt-2 flex items-start gap-2">
@@ -376,11 +381,9 @@ const ScanScopeDialog = ({
                     <span>
                       保存后发送通知
                       <span className="block text-[11px] text-muted-foreground">
-                        {mode === 'prod'
-                          ? '正式生产：仅向已核准的部门负责人分发待修正项。'
-                          : recipientCount > 0
-                            ? `按当前环境的汇总名单发送给 ${recipientCount} 人。`
-                            : '当前环境未配置结果通知名单。'}
+                        {mode === 'prod' && '待修正项发给已核准的部门负责人。'}
+                        {recipientCount > 0 ? '结果汇总发送给名单中的 ' + recipientCount + ' 人。'
+                          : manualSummary ? '结果汇总仅发给你。' : '不发送手动结果汇总。'}
                       </span>
                     </span>
                   </label>

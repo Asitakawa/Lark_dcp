@@ -11,7 +11,7 @@ import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { SectionCard } from './biz/Cards';
 
-export default function ResultRecipients() {
+export default function ResultRecipients({manual = true}: {manual?: boolean}) {
   const {mode,revision,notifications}=useRuntime();
   const cache=useQueryClient();
   const key=['result-recipients',revision];
@@ -36,7 +36,7 @@ export default function ResultRecipients() {
   const selected=draft??list.data;
   const people=selected?.people??[];
   const stale=draft && draft.version!==list.data?.version;
-  return <SectionCard title="点检结果通知人" description={modes[mode]+' · 手动与定时点检共用，机器人逐人私聊'}>
+  return <SectionCard bodyClassName="space-y-3" title="点检结果通知人" description={modes[mode]+' · 手动与定时点检共用，机器人逐人私聊'}>
     {list.isError?<Button variant="outline" onClick={()=>void list.refetch()}>名单加载失败，点击重试</Button>:
       !selected?<p className="text-sm">正在加载名单…</p>:<>
       <p className="text-sm font-medium">{people.length?'指定名单 · '+people.length+' 人':'默认通知'}</p>
@@ -46,11 +46,11 @@ export default function ResultRecipients() {
           {draft && !confirm && <button type="button" aria-label={'移除'+p.name} className="p-1"
             onClick={()=>setDraft({...draft,people:people.filter(row=>row.id!==p.id)})}><X size={14}/></button>}
         </span>)}
-      </div>:<p className="text-xs text-muted-foreground">手动点检通知发起人，定时点检通知开启定时的管理员。</p>}
+      </div>:<p className="text-xs text-muted-foreground">{manual ? '手动选择通知后私聊发起人。' : '手动结果汇总已关闭。'}定时结果发送给开启定时的管理员。</p>}
       {!notifications && <p className="text-xs text-amber-700">当前推送已关闭，保存名单不会开启推送。</p>}
       {draft?<div className="space-y-3">
         {confirm?<p className="rounded-md bg-muted p-3 text-sm">{people.length?
-          '保存后，所有管理员在本环境发起的点检结果只发给以上同事。':'保存后，取消本环境的指定名单，恢复默认通知。'}保存不会立即发消息。</p>:<>
+          '保存后，本环境的手动通知和定时结果只发给以上同事。':'保存后，取消本环境的指定名单，恢复默认通知。'}保存不会立即发消息。</p>:<>
           <div className="relative">
             <Search size={15} className="absolute top-3 left-3 text-muted-foreground"/>
             <Input className="pl-9" placeholder="搜索飞书同事姓名" aria-label="搜索飞书同事姓名"
