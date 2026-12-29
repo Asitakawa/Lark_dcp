@@ -1,0 +1,24 @@
+{
+  "id": "dict_region_code",
+  "pluginKey": "@official-plugins/feishu-bitable",
+  "pluginVersion": "public-placeholder",
+  "name": "dict_region_code",
+  "formValue": {
+    "appToken": "basePublicdict_region_code",
+    "tableID": "tblPublicdict_region_code",
+    "fields": [
+      {
+        "id": "fldPublicRegion1",
+        "name": "地区缩写（内部用）",
+        "readable": true,
+        "writeable": false
+      },
+      {
+        "id": "fldPublicRegion2",
+        "name": "中文描述",
+        "readable": true,
+        "writeable": false
+      }
+    ]
+  }
+}

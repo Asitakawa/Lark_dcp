@@ -1,0 +1,118 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>数据治理中心 · 规则试验台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#192e47;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}header{background:#102b43;color:white;padding:17px 5%;display:flex;align-items:center;gap:14px}header strong{font-size:18px}header span{background:#21495b;color:#94f0d6;border-radius:6px;padding:2px 10px}main{max-width:1240px;margin:28px auto;padding:0 4%}section,article{background:white;border:1px solid #dde5ec;border-radius:14px;padding:20px;margin:16px 0}h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:16px}small,p{color:#627388;font-size:13px}button,input,select,textarea{font:inherit;background:white;border:1px solid #ced9e3;color:inherit;padding:7px 11px;border-radius:7px;max-width:100%;min-width:0}button,select{cursor:pointer}button:hover{border-color:#008977;color:#007164}.go{background:#007666;color:white;border-color:#007666}.go:hover{background:#00574c;color:white}button:disabled{opacity:.5;cursor:default}.bar,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar{justify-content:space-between}.line{padding:12px 0;border-top:1px solid #eef1f5}.line:first-child{margin-top:14px}.line select,.line input[type=text]{flex:1;min-width:115px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.metrics article{margin-bottom:0;border-top:3px solid #a8c9dc}.metrics article:last-child{border-top-color:#0c9783}b{display:block;font-size:26px;font-variant-numeric:tabular-nums}.scroll{overflow:auto;max-height:390px}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left;margin-top:12px}td,th{padding:10px 14px;border-bottom:1px solid #edf1f4}th{background:#f3f7fa;color:#51697d;position:sticky;top:0}.bad{color:#ae4520;background:#fff2e6}.ok{color:#007666}dialog{width:min(580px,95%);border:0;border-radius:14px;padding:24px;color:inherit}dialog::backdrop{background:#0e243a66}textarea{width:100%;height:160px;white-space:pre;overflow:auto}label{display:block;margin:8px 0}summary{cursor:pointer}#notice{color:#a03913}input[type=checkbox]{accent-color:#007666}#projects{font-weight:bold;font-size:16px} @media(max-width:680px){.metrics{grid-template-columns:1fr 1fr}section,article{padding:12px}header{flex-wrap:wrap}.line{gap:6px}}
+</style>
+<header><strong>◈　数据治理中心</strong><span>本地试运行</span> 仅在当前页面处理数据 · 无通知</header>
+<main>
+<div class="bar"><div><h1>点检工作台</h1><p>切换项目、调整规则，查看同一批数据的异常变化。刷新会清除本次修改。</p></div><div><select aria-label="项目" id="projects"></select> <button id="create">＋ 新建项目</button></div></div>
+<div class="metrics" id="metrics"></div>
+<section><div class="bar"><h2>规则配置</h2><div><button id="reset">撤销未运行修改</button> <button id="add">＋ 添加规则</button></div></div><div id="rules"></div>
+<div class="bar"><p id="notice" role="status"></p><button class="go" id="check">▷　开始试运行</button></div></section>
+<section><div class="bar"><h2>点检结果</h2><div id="tabs"></div></div><p id="diff"></p><div class="scroll" id="report"></div></section>
+<section><details><summary>数据源预览 · 查看原始行</summary><div class="scroll" id="source"></div></details></section>
+</main>
+<dialog id="modal"><h2>新建点检项目</h2><label>项目名称　<input id="title" maxlength="36" placeholder="例如 设计任务"></label>
+<label>粘贴从表格复制的内容，第一行是字段名，列之间用制表符分隔。请使用脱敏样例，最多 2,000 行、30 列。</label>
+<textarea id="paste" aria-label="样例数据" placeholder="任务编号　负责人　状态"></textarea>
+<label><input id="copy" type="checkbox"> 复制当前规则并匹配字段</label><div id="mapping"></div><p id="error" role="alert"></p><div class="bar"><button id="cancel">取消</button><button class="go" id="save">创建项目</button></div></dialog>
+<script>
+'use strict';
+const by=id=>document.getElementById(id);
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const types=['必填','唯一','以指定内容开头','允许值名单','数值下限','数值上限','最大字符数','不得包含'];
+function parse(text){
+ const lines=text.replace(/\r\n?/g,'\n').replace(/\n+$/,'').split('\n');
+ const fields=lines.shift().split('\t').map(x=>x.trim());
+ const rows=lines.map(x=>x.split('\t'));
+ if(!fields.every(Boolean)||new Set(fields).size!==fields.length||!rows.length||rows.length>2000||fields.length>30||rows.some(r=>r.length!==fields.length))throw Error('请检查表头、行列数量和分隔符。字段名须唯一，每行列数须一致。');
+ return {fields,rows};
+}
+function inspect(rows,rules){
+ const hits=new Map();
+ const active=rules.filter(r=>r.on);
+ if(!active.length)throw Error('请至少启用一条规则');
+ for(const {col,op,arg,when,eq} of active){
+ const a=arg.trim(), list=a.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
+ if((op>=2&&!a)||(op===3&&!list.length)||([4,5,6].includes(op)&&!Number.isFinite(Number(a)))||(op===6&&(!Number.isInteger(+a)||+a<0))||(when>=0&&!eq.trim()))throw Error('请填写有效的规则参数和条件值');
+ const counts=new Map();
+ const applies=row=>when<0||row[when].trim()===eq.trim();
+ if(op===1)for(const row of rows)if(applies(row)){const v=row[col].trim();counts.set(v,(counts.get(v)||0)+1)}
+ rows.forEach((row,i)=>{
+ if(!applies(row))return;
+ const v=row[col].trim();
+ if(!v&&op!==0)return;
+ const bad=[()=>!v,()=>counts.get(v)>1,()=>!v.startsWith(a),()=>!list.includes(v),()=>!Number.isFinite(+v)||+v<+a,()=>!Number.isFinite(+v)||+v>+a,()=>Array.from(v).length>+a,()=>v.includes(a)][op]();
+ if(bad){if(!hits.has(i))hits.set(i,[]);hits.get(i).push({col,reason:types[op]+(op>=2?' '+a:'')})}
+ });
+ }
+ return hits;
+}
+const rule=(col=0,op=0,arg='',when=-1,eq='')=>({col,op,arg,when,eq,on:true});
+const projects=[
+ {name:'产品资料 · 示例',fields:['产品编码','IP 名称','状态'],rows:[['P-101','松果','在售'],['P-102','','在售'],['P-101','青山','在售'],['A-90','白露','在售'],['P-105','','作废'],['P-106','白露','在售']],rules:[rule(0,1),rule(0,2,'P-'),rule(1,0,'',2,'在售')]},
+ {name:'采购订单 · 示例',fields:['订单号','供应商','金额','进度'],rows:[['CG01','东禾','580','已确认'],['CG02','','300','已确认'],['CG03','云溪','-12','草稿'],['CG04','','850','草稿'],['CG05','东禾','210','已确认']],rules:[rule(1,0,'',3,'已确认'),rule(2,4,'0'),rule(0,1)]}
+];
+let p,tab=0;
+const options=(items,k)=>items.map((v,i)=>'<option value="'+i+'" '+(i===k?'selected':'')+'>'+esc(v)+'</option>').join('');
+const select=(items,key,k,label)=>'<select aria-label="'+label+'" data-k="'+key+'">'+options(items,k)+'</select>';
+function edit(){
+ by('rules').innerHTML=p.rules.map((r,i)=>'<div class="line" data-i="'+i+'"><input type="checkbox" aria-label="启用" data-k="on" '+(r.on?'checked':'')+'>'+select(p.fields,'col',r.col,'检查字段')+select(types,'op',r.op,'检测方式')+(r.op>=2?'<input type="text" aria-label="参数" data-k="arg" value="'+esc(r.arg)+'" placeholder="'+(r.op===3?'逗号分隔':'规则参数')+'">':'')+select(['全部记录',...p.fields.map(f=>'当 '+f+' 等于')],'when',r.when+1,'适用条件')+(r.when>=0?'<input type="text" aria-label="条件值" data-k="eq" value="'+esc(r.eq)+'" placeholder="条件值">':'')+'<button data-remove="'+i+'">删除</button></div>').join('');
+ dirty();
+}
+function dirty(){
+ const pending=JSON.stringify(p.rules)!==JSON.stringify(p.saved);
+ by('reset').disabled=!p.saved||!pending;
+ by('notice').textContent=pending?'规则待试运行，已有结果仍为上次快照。':'';
+}
+by('rules').oninput=e=>{
+ const t=e.target,k=t.dataset.k;if(!k)return;
+ const r=p.rules[+t.parentElement.dataset.i];
+ r[k]=k==='on'?t.checked:t.tagName==='SELECT'?+t.value-(k==='when'?1:0):t.value;
+ if(k==='op')r.arg='';
+ if(k==='when')r.eq='';
+ if(k==='op'||k==='when')edit();else dirty();
+};
+by('rules').onclick=e=>{if(e.target.dataset.remove!==undefined){p.rules.splice(+e.target.dataset.remove,1);edit()}};
+by('add').onclick=()=>{p.rules.push(rule());edit()};
+by('reset').onclick=()=>{p.rules=structuredClone(p.saved);edit()};
+function table(head,body){return '<table><thead><tr>'+head.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+body.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function report(){
+ const n=p.rows.length,h=p.hits,old=p.previous;
+ const plus=h&&old?[...h.keys()].filter(i=>!old.has(i)):[],minus=h&&old?[...old.keys()].filter(i=>!h.has(i)):[];
+ by('metrics').innerHTML=[['样例记录',n],['已执行规则',p.saved?.filter(r=>r.on).length??'—'],['异常记录',h?.size??'—'],['合格率',h?((n-h.size)*100/n).toFixed(1)+'%':'—']].map(([k,v])=>'<article><small>'+k+'</small><b>'+v+'</b></article>').join('');
+ by('tabs').innerHTML=old?['全部异常','新增 '+plus.length,'解除 '+minus.length].map((s,i)=>'<button data-tab="'+i+'" class="'+(tab===i?'go':'')+'">'+s+'</button>').join(' '):'';
+ by('diff').textContent=old?'按异常行与上一次试运行比较，同一行可命中多项。':h?'首次试运行 · 可调整规则后再次运行对比':'请配置规则后试运行。';
+ const result=[];
+ if(h)for(const i of (tab===1?plus:tab===2?minus:[...h.keys()]).sort((a,b)=>a-b))for(const f of (tab===2?old:h).get(i))result.push([i+2,p.rows[i][0],p.fields[f.col],p.rows[i][f.col]||'（空）',f.reason]);
+ by('report').innerHTML=result.length?table(['原表行号',p.fields[0],'检查字段','实际值',tab===2?'上次命中规则':'命中规则'],result):h?'<p class="ok">当前列表没有异常记录</p>':'';
+}
+by('tabs').onclick=e=>{if(e.target.dataset.tab!==undefined){tab=+e.target.dataset.tab;report()}};
+function check(){try{const h=inspect(p.rows,p.rules);p.previous=p.hits;p.hits=h;p.saved=structuredClone(p.rules);tab=0;dirty();report()}catch(e){by('notice').textContent=e.message}}
+by('check').onclick=check;
+function openProject(i){
+ p=projects[i];tab=0;by('projects').innerHTML=options(projects.map(x=>x.name),i);
+ by('source').innerHTML=table(['行号',...p.fields],p.rows.map((r,j)=>[j+2,...r]));
+ edit();report();if(!p.hits&&i<2)check();
+}
+by('projects').onchange=e=>openProject(+e.target.value);
+by('create').onclick=()=>{for(const id of ['paste','title'])by(id).value='';by('copy').checked=false;by('mapping').innerHTML=by('error').textContent='';by('modal').showModal()};
+by('cancel').onclick=()=>by('modal').close();
+const used=()=>[...new Set(p.rules.flatMap(r=>[r.col,r.when]).filter(i=>i>=0))];
+function mapFields(){
+ by('mapping').innerHTML='';by('error').textContent='';
+ if(!by('copy').checked)return;
+ try{const {fields}=parse(by('paste').value);by('mapping').innerHTML=used().map(i=>'<label>'+esc(p.fields[i])+' → '+select(['请选择字段',...fields],i,fields.indexOf(p.fields[i])+1,'对应字段')+'</label>').join('')}catch(e){by('error').textContent=e.message}
+}
+by('copy').onchange=by('paste').oninput=mapFields;
+by('save').onclick=()=>{try{
+ const name=by('title').value.trim();if(!name||projects.some(x=>x.name===name))throw Error('请输入未重复的项目名称');
+ const data=parse(by('paste').value);let rules=[rule()];
+ if(by('copy').checked){
+ const map=new Map([...by('mapping').querySelectorAll('select')].map(t=>[+t.dataset.k,+t.value-1]));
+ if(used().some(i=>!(map.get(i)>=0)))throw Error('请为所有规则匹配字段');
+ rules=p.rules.map(r=>({...r,col:map.get(r.col),when:r.when<0?-1:map.get(r.when)}));
+ }
+ projects.push({name,...data,rules});by('modal').close();openProject(projects.length-1)
+ }catch(e){by('error').textContent=e.message}};
+openProject(0);
+</script></html>

@@ -1,0 +1,36 @@
+{
+  "id": "dict_ip_registry",
+  "pluginKey": "@official-plugins/feishu-bitable",
+  "pluginVersion": "public-placeholder",
+  "name": "dict_ip_registry",
+  "formValue": {
+    "appToken": "basePublicdict_ip_registry",
+    "tableID": "tblPublicdict_ip_registry",
+    "fields": [
+      {
+        "id": "fldPublicIp1",
+        "name": "IP三位缩写（内部用）",
+        "readable": true,
+        "writeable": false
+      },
+      {
+        "id": "fldPublicIp2",
+        "name": "中文描述",
+        "readable": true,
+        "writeable": false
+      },
+      {
+        "id": "fldPublicIp3",
+        "name": "IP级别（公司内部评估）",
+        "readable": true,
+        "writeable": false
+      },
+      {
+        "id": "fldPublicIp4",
+        "name": "授权地区",
+        "readable": true,
+        "writeable": false
+      }
+    ]
+  }
+}

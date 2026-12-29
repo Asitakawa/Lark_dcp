@@ -1,0 +1,30 @@
+{
+  "id": "dict_product_code",
+  "pluginKey": "@official-plugins/feishu-bitable",
+  "pluginVersion": "public-placeholder",
+  "name": "dict_product_code",
+  "formValue": {
+    "appToken": "basePublicdict_product_code",
+    "tableID": "tblPublicdict_product_code",
+    "fields": [
+      {
+        "id": "fldPublicProduct1",
+        "name": "项目编码",
+        "readable": true,
+        "writeable": false
+      },
+      {
+        "id": "fldPublicProduct2",
+        "name": "内部产品编码",
+        "readable": true,
+        "writeable": false
+      },
+      {
+        "id": "fldPublicProduct3",
+        "name": "IP名称",
+        "readable": true,
+        "writeable": false
+      }
+    ]
+  }
+}
