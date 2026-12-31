@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsObject,
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
@@ -709,6 +710,10 @@ export class SourceTableReplaceDto implements SourceTableReplaceRequest {
 }
 
 export class SettingsUpdateDto implements SettingsUpdateRequest {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsObject()
+  botPreferences?: import('@shared/bot-preferences').BotPreferences;
+
   @IsOptional()
   @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)

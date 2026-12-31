@@ -1,3 +1,4 @@
+import { BOT_PREFS_KEY, isShortcut, readBotPreferences, type BotPreferences } from '@shared/bot-preferences';
 import { RuntimeService } from './runtime.service';
 import { target, acceptsActor, TEST_SOURCE } from './runtime-policy';
 import { modes, type Mode } from '@shared/runtime';
@@ -150,17 +151,31 @@ export class InspectionBotEvents implements OnApplicationBootstrap, OnModuleDest
       if (!await this.claim(command.messageId)) return record('duplicate');
       stage='trigger_or_feedback';
       // Covers menus, private messages and actions on cards issued before the change.
-      if (await this.settings.getValue('bot_commands_enabled') === 'false') return record('commands_disabled');
-      const result = await adminContext.run(admin, () =>
-        command.requestedAll || command.requestedRows
-          ? this.scanAndAcknowledge(
-            employee,
-            command.messageId.startsWith('menu:'),
-            command.requestedTable === 'test',
-            command.requestedRows,
-          )
-          : this.promptInspectionRange(employee, command.requestedTable === 'test'),
-      );
+      const [enabled, raw] = await Promise.all([
+        this.settings.getValue('bot_commands_enabled'), this.settings.getValue(BOT_PREFS_KEY),
+      ]);
+      if (enabled === 'false') return record('commands_disabled');
+      const prefs = readBotPreferences(raw);
+      const menu = command.messageId.startsWith('menu:');
+      const card = command.messageId.startsWith('card:');
+      if (menu && !prefs.menu) return record('menu_disabled');
+      if (!menu && !card && !prefs.chat) return;
+      const result = await adminContext.run(admin, async () => {
+        const reject = async (reason: string) => {
+          await this.bot.sendInspectionFeedback(employee, '点检未启动', reason, 'orange');
+          return '范围不可用';
+        };
+        if (card && (command.cardVersion ?? 0) !== prefs.version)
+          return reject('机器人设置已更新，请重新打开范围卡片。');
+        if (command.requestedAll && !prefs.allowAll)
+          return reject('全表指令已关闭，请选择快捷范围。');
+        if (command.requestedRows && (!prefs.customRows || (card && prefs.version > 0)) &&
+            !isShortcut(command.requestedRows, prefs))
+          return reject('请使用当前快捷范围：' + prefs.shortcuts.join(' · '));
+        return command.requestedAll || command.requestedRows
+          ? this.scanAndAcknowledge(employee, menu, command.requestedTable === 'test', command.requestedRows)
+          : this.promptInspectionRange(employee, command.requestedTable === 'test', prefs);
+      });
       await record(result);
     } catch {
       await record(stage + '_failed');
@@ -195,7 +210,7 @@ export class InspectionBotEvents implements OnApplicationBootstrap, OnModuleDest
       const acknowledgement = await this.bot.sendInspectionFeedback(
         userId,
         '已收到点检请求',
-        `检查范围：${range}\n正在核对运行环境、数据源和行号范围，准备启动点检。完成后会再次发送结果。`,
+        `检查范围：${range}\n正在核对运行环境、数据源和行号范围，准备启动点检。`,
         'blue',
         PROGRESS_ACTION,
       );
@@ -266,13 +281,13 @@ export class InspectionBotEvents implements OnApplicationBootstrap, OnModuleDest
       body: '任务号 ' + result.scanId + '\n' + modes[state.mode] + ' · ' + (tableName || tableKey) + '\n'
         + (result.alreadyRunning
           ? '已保留正在运行的任务，请打开工作台查看进度。'
-          : `检查范围：${rangeLabel}\n正在检查内部产品编码和 IP 名称。可在工作台查看结果。`),
+          : `检查范围：${rangeLabel}\n正在按本批启用的规则检查。可在工作台查看结果。`),
       color: result.alreadyRunning ? 'orange' : 'blue',
       action: PROGRESS_ACTION,
     };
   }
 
-  private async promptInspectionRange(userId: string, requestedTest: boolean): Promise<string> {
+  private async promptInspectionRange(userId: string, requestedTest: boolean, prefs: BotPreferences): Promise<string> {
     const state = await this.runtime.current();
     let targetKey = target(state.mode).key;
     try {
@@ -285,7 +300,7 @@ export class InspectionBotEvents implements OnApplicationBootstrap, OnModuleDest
         return feedback.title + (outcome.success ? '，回执已发送' : '，回执未送达');
       }
       const outcome = await this.bot.sendInspectionRangePicker(
-        userId, state, resolved.state.name, requestedTest && state.mode === 'gray',
+        userId, state, resolved.state.name, requestedTest && state.mode === 'gray', prefs,
       );
       return outcome.success ? '范围选择卡片已发送' : '范围选择卡片未送达';
     } catch (error) {

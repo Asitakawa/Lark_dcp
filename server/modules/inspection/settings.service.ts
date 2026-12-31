@@ -1,5 +1,6 @@
 import { parseRuntime, RUNTIME_KEY } from './runtime-policy';
-import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { BOT_PREFS_KEY, checkBotPreferences, readBotPreferences, type BotPreferences } from '@shared/bot-preferences';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { trainingKey, validMinute } from './training';
 import { PG_DATABASE, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
 import { eq, notLike, or } from 'drizzle-orm';
@@ -22,7 +23,7 @@ const connectionLabels: Record<string, string> = {
   credentials_missing: '应用凭据未就绪', connection_failed: '连接失败', startup_failed: '启动失败',
 };
 const menuLabels: Record<string, string> = {
-  duplicate: '重复事件已忽略', commands_disabled: '机器人点检已关闭', mapping_failed: '身份校验失败',
+  menu_disabled: '菜单入口已关闭', duplicate: '重复事件已忽略', commands_disabled: '机器人点检已关闭', mapping_failed: '身份校验失败',
   trigger_or_feedback_failed: '点检或回执失败', '范围选择卡片已发送': '范围选择卡片已发送',
   '范围选择卡片未送达': '范围选择卡片未送达', '点检已暂停': '点检已暂停',
   '已开始点检，回执已发送': '开始回执已发送', '点检未启动，回执已发送': '点检未启动',
@@ -40,6 +41,7 @@ export function botEventStatus(raw: string | undefined, kind: 'connection' | 'me
 }
 
 export interface SettingValues {
+  botPreferences: BotPreferences;
   botCommandsEnabled: boolean;
   botEvents: SettingsPayload['botEvents'];
   baselineDate: string;
@@ -159,6 +161,7 @@ export class SettingsService {
       lastDictSyncAt: values.last_dict_sync_at ?? null,
       standardVersion: STANDARD_VERSION,
       baseWebOrigin: values.base_web_origin?.trim() || null,
+      botPreferences: readBotPreferences(values[BOT_PREFS_KEY]),
       botCommandsEnabled: values.bot_commands_enabled !== 'false',
       botEvents: {
         connection: botEventStatus(values.inspection_bot_connection, 'connection'),
@@ -181,6 +184,7 @@ export class SettingsService {
   async updateSettings(
     payload: SettingsUpdateRequest,
     actor?: { id: string; name: string },
+    revision?: string,
   ): Promise<SettingValues> {
     if (!actor?.id || adminContext.getStore()?.miaodaUserId!==actor.id) throw new ForbiddenException('仅管理员可修改设置');
     if (payload.notifyRecipientMode && payload.notifyRecipientMode !== 'self') {
@@ -188,6 +192,26 @@ export class SettingsService {
     }
     if (payload.botReceiverUserId && payload.botReceiverUserId !== recipient().miaodaUserId) {
       throw new ForbiddenException('灰度期间仅通知发起人');
+    }
+    if (payload.botPreferences !== undefined) {
+      const prefs = payload.botPreferences;
+      const error = checkBotPreferences(prefs);
+      if (error) throw new BadRequestException(error);
+      if (Object.entries(payload).some(([key, value]) => key !== 'botPreferences' && value !== undefined))
+        throw new BadRequestException('请单独保存机器人偏好');
+      await this.db.transaction(async tx => {
+        const [runtime] = await tx.select().from(appSetting).where(eq(appSetting.settingKey, RUNTIME_KEY)).for('update');
+        const current = parseRuntime(runtime?.settingValue);
+        if (current.mode === 'stopped' || !revision || revision !== current.revision)
+          throw new ForbiddenException('当前已暂停或运行环境已变化，请刷新页面');
+        const [old] = await tx.select().from(appSetting).where(eq(appSetting.settingKey, BOT_PREFS_KEY)).for('update');
+        if (readBotPreferences(old?.settingValue).version !== prefs.version)
+          throw new ConflictException('其他管理员已更新机器人设置，请刷新后重试');
+        const settingValue = JSON.stringify({ ...prefs, shortcuts: prefs.shortcuts.map(x => x.trim()), version: prefs.version + 1 });
+        await tx.insert(appSetting).values({ settingKey: BOT_PREFS_KEY, settingValue })
+          .onConflictDoUpdate({ target: appSetting.settingKey, set: { settingValue, updatedAt: new Date() } });
+      });
+      return this.getSettings();
     }
     if (payload.baselineDate) await this.setValue('baseline_date', payload.baselineDate);
     if (typeof payload.scheduleEnabled === 'boolean') {

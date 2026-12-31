@@ -18,6 +18,7 @@ const { adminContext } = require('../server/modules/inspection/gray-policy.ts');
 const policy = require('../server/modules/inspection/runtime-policy.ts');
 const api = require('../shared/api.interface.ts');
 const resolve = {
+  '@shared/bot-preferences': require('../shared/bot-preferences.ts'),
   '@server/database/schema': schema, '@shared/api.interface': api,
   './runtime-scope': { currentIssue: sql`true` }, './runtime-policy': policy,
   './gray-policy': require('../server/modules/inspection/gray-policy.ts'),

@@ -16,6 +16,7 @@ require.extensions['.ts'] = (m, filename) => {
 const schema = require('../server/database/schema.ts');
 const gray = require('../server/modules/inspection/gray-policy.ts');
 const fixtureModules = {
+  '@shared/bot-preferences': require('../shared/bot-preferences.ts'),
   '../inspection-v2/v2-config': { loadRuleEngine: async () => 'legacy' },
   '@server/database/schema': schema, 'node:crypto': require('node:crypto'), 'drizzle-orm': orm,
   '@nestjs/common': require('@nestjs/common'), './gray-policy': gray,

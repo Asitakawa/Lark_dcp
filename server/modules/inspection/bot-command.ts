@@ -7,6 +7,7 @@ export interface InspectionCommand {
   /** Empty means the caller should receive the scope picker card. */
   requestedRows?: string;
   requestedAll?: boolean;
+  cardVersion?: number;
 }
 
 const timestampMs = (value: string | number | undefined): number | undefined => {
@@ -154,11 +155,13 @@ export const readInspectionCardAction = (event: IncomingCardAction): InspectionC
   const sender = typeof operator.user_id === 'string' ? operator.user_id : '';
   const openId = typeof operator.open_id === 'string' ? operator.open_id : undefined;
   if (!sender && !openId) return null;
+  if (data.version !== undefined && (typeof data.version !== 'number' || !Number.isSafeInteger(data.version) || data.version < 0)) return null;
+  const cardVersion = typeof data.version === 'number' ? { cardVersion: data.version } : {};
   const requestedTest = data.table === 'test';
   if (data.scope === 'all') {
     return {
       sender, ...(openId ? { openId } : {}), messageId: `card:${messageId}:all:${requestedTest ? 'test' : 'default'}`,
-      requestedAll: true, ...(requestedTest ? { requestedTable: 'test' as const } : {}),
+      ...cardVersion, requestedAll: true, ...(requestedTest ? { requestedTable: 'test' as const } : {}),
     };
   }
   if (data.scope !== 'rows' || typeof data.expression !== 'string' || !data.expression.trim()) return null;
@@ -166,6 +169,6 @@ export const readInspectionCardAction = (event: IncomingCardAction): InspectionC
   return {
     sender, ...(openId ? { openId } : {}),
     messageId: `card:${messageId}:rows:${expression}:${requestedTest ? 'test' : 'default'}`,
-    requestedRows: expression, ...(requestedTest ? { requestedTable: 'test' as const } : {}),
+    ...cardVersion, requestedRows: expression, ...(requestedTest ? { requestedTable: 'test' as const } : {}),
   };
 };

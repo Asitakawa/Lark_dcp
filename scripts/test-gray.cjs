@@ -209,6 +209,7 @@ test('menu preserves Miaoda app context through lookup, scan and private feedbac
   mod.require = id => {
     if (id === './gray-policy') return require('../server/modules/inspection/gray-policy.ts');
     if (id === './runtime-policy') return require('../server/modules/inspection/runtime-policy.ts');
+    if (id === '@shared/bot-preferences') return require('../shared/bot-preferences.ts');
     if (id === './gray-bot-source') return require('../server/modules/inspection/gray-bot-source.ts');
     if (id === '@shared/runtime') return require('../shared/runtime.ts');
     if (id === '@nestjs/common' || id === 'node:crypto') return require(id);
@@ -279,6 +280,7 @@ function botEventsFixture(rows, trigger, options = {}) {
   mod.require = id => {
     if (id === './gray-policy') return require('../server/modules/inspection/gray-policy.ts');
     if (id === './runtime-policy') return require('../server/modules/inspection/runtime-policy.ts');
+    if (id === '@shared/bot-preferences') return require('../shared/bot-preferences.ts');
     if (id === './gray-bot-source') return require('../server/modules/inspection/gray-bot-source.ts');
     if (id === '@shared/runtime') return require('../shared/runtime.ts');
     if (id === '@nestjs/common' || id === 'node:crypto') return require(id);
@@ -332,7 +334,7 @@ function botEventsFixture(rows, trigger, options = {}) {
   };
   const settings = {
     setValue: async () => {},
-    getValue: async key => key === 'bot_commands_enabled' ? options.commands ?? null : options.setting ?? null,
+    getValue: async key => key === 'bot_interaction_v1' ? options.prefs ?? null : key === 'bot_commands_enabled' ? options.commands ?? null : options.setting ?? null,
   };
   const runtime = {
     administrator: async id => id === GRAY_USER.miaodaUserId ? GRAY_USER : null,
@@ -480,6 +482,37 @@ test('gray unset bot default falls back to test table', async () => {
   assert.deepEqual(fixture.triggerCalls[0][2].tableKeys, ['archive_26']);
   assert.deepEqual(fixture.triggerCalls[0][5], { botTable: 'default' });
   assert.match(fixture.feedbacks[0][2], /26测试表/);
+});
+
+test('机器人分别控制入口、全表和自定义行号，旧卡片无法绕过最新设置', async () => {
+  const {defaultBotPreferences}=require('../shared/bot-preferences.ts');
+  const prefs={...defaultBotPreferences(),version:3,menu:false,customRows:false,allowAll:false,shortcuts:['2-8','1,9,11']};
+  const make=p=>botEventsFixture([healthyTestRow],()=>({scanId:'mock',alreadyRunning:false}),{prefs:JSON.stringify(p)});
+  const f=make(prefs);
+  await sendMenu(f);
+  assert.equal(f.pickers.length,0);
+  await sendPrivate(f,false,false);
+  assert.deepEqual(f.pickers[0][4],prefs);
+  await sendPrivate(f);
+  await sendScope(f,false,'2-8');
+  const send=command=>f.handler.accept(f.app,{sender:'employee-owner',messageId:'msg:test',...command});
+  await send({requestedRows:'3-14'});
+  await send({messageId:'card:expired',requestedRows:'2-8',cardVersion:2});
+  await send({messageId:'card:other',requestedRows:'2-10',cardVersion:3});
+  assert.equal(f.triggerCalls.length,0);
+  assert.equal(f.feedbacks.length,5);
+  await send({requestedRows:'1，9，11'});
+  assert.equal(f.triggerCalls.length,1);
+  const m=make({...prefs,chat:false,menu:true});
+  await sendPrivate(m,false,false);
+  await sendPrivate(m);
+  assert.equal(m.pickers.length,0);
+  await sendMenu(m);
+  assert.equal(m.pickers.length,1);
+  assert.equal(m.triggerCalls.length,0);
+  await m.handler.accept(m.app,{sender:'employee-owner',messageId:'card:valid',requestedRows:'2-8',cardVersion:3});
+  assert.equal(m.triggerCalls.length,1);
+  assert.deepEqual(m.triggerCalls[0][2].rowSelection,{mode:'rows',expression:'2-8'});
 });
 
 test('robot row scope collects once inside the trigger and preserves the range', async () => {
@@ -830,6 +863,7 @@ function loadResultBot(){
   mod.require=id=>{
     if(id==='./notification-policy')return {liveNotificationFilter:async()=>require('drizzle-orm').sql`true`};
     if(id==='@nestjs/common')return require(id);
+    if(id==='@shared/bot-preferences')return require('../shared/bot-preferences.ts');
     if(id==='@shared/runtime')return require('../shared/runtime.ts');
     if(id==='./gray-policy')return require('../server/modules/inspection/gray-policy.ts');
     if(id==='drizzle-orm')return require(id);
@@ -847,6 +881,26 @@ test('汇总卡片从本批规则快照读取启用数量，旧快照不推算�
     assert.doesNotMatch(inspectionRulesLabel({ruleEngine:'v2',ruleSnapshot}),/21 条|15 条|已暂停/);
   }
 });
+test('机器人自定义范围卡生成的每个按钮均可被同一回调解析，禁用全表不生成全表按钮',async()=>{
+  const {defaultBotPreferences}=require('../shared/bot-preferences.ts');
+  const {readInspectionCardAction}=require('../server/modules/inspection/bot-command.ts');
+  const bot=Object.create(ResultBot.prototype);
+  let card;
+  bot.sendCard=async(...args)=>{card=args[4];return {success:true}};
+  const prefs={...defaultBotPreferences(),allowAll:false,version:4,shortcuts:['2-8','1,9,11','前20行']};
+  await bot.sendInspectionRangePicker('mock',{mode:'gray'},'示例表',true,prefs);
+  const buttons=card.elements.find(x=>x.tag==='action').actions;
+  assert.deepEqual(buttons.map(x=>x.text.content),['2-8','1,9,11','前 20 行']);
+  const parse=value=>readInspectionCardAction({operator:{user_id:'mock'},open_message_id:'mock',action:{value}});
+  for(const [i,b] of buttons.entries()){
+    const cmd=parse(b.value);
+    assert.equal(cmd.requestedRows,prefs.shortcuts[i]);assert.equal(cmd.requestedTable,'test');
+    assert.equal(cmd.cardVersion,4);
+  }
+  assert.equal(parse({...buttons[0].value,version:'4'}),null);
+  assert.match(card.elements[2].text.content,/点检测试表/);
+});
+
 test('点检汇总卡片按结果、关键数字、操作和规则顺序呈现', async () => {
   const row = { status: 'success', triggerType: 'scheduled', finishedAt: new Date(), rowsChecked: 10, passRows: 9, errorRows: 1,
     ruleEngine: 'v2', ruleSnapshot: JSON.stringify({ rules: [{ enabled: true }], productNamePaused: true }), ruleVersion: 'R-test' };
@@ -871,6 +925,22 @@ test('点检汇总卡片按结果、关键数字、操作和规则顺序呈现',
   assert.doesNotMatch(JSON.stringify(card), /允许通知/);
   assert.equal(card.elements[3].actions[0].text.content, '打开点检工作台');
   assert.equal(card.elements[3].actions[1].text.content, '选择数据表并点检');
+  const get=bot.settingsService.getSettings;
+  for(const ruleLimit of [0,1,3,5]){
+    bot.settingsService.getSettings=async()=>({...await get(),botPreferences:{...require('../shared/bot-preferences.ts').defaultBotPreferences(),showSource:false,showVersion:false,ruleLimit}});
+    let n=0;
+    const mock=()=>{
+      const seq=n++;
+      const records=seq===0?[row]:seq===3?[{name:'示例数据源名称'}]:seq===2?Array.from({length:5},(_,i)=>({code:'TEST'+i,total:6-i})):[];
+      const q={from:()=>q,where:()=>q,groupBy:()=>q,orderBy:()=>q,limit:()=>q,then:resolve=>resolve(records)};
+      return q;
+    };
+    bot.db={select:mock,selectDistinct:mock};
+    const sent=await bot.pushScanSummary('scan',0);
+    assert.equal(sent.success,true);
+    assert.doesNotMatch(JSON.stringify(card),/示例数据源名称|R-test/);
+    assert.equal((JSON.stringify(card).match(/TEST\d/g)||[]).length,ruleLimit);
+  }
 });
 for(const scenario of ['manual','scheduled','changed','stopped','partial','disabled','empty']){
   test('result bot '+scenario,async()=>{

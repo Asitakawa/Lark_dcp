@@ -155,10 +155,12 @@ test('催办请求从前端 API 到 Nest 校验与控制器，勾选顺序、问
 });
 
 const botContext = { current: null, getStore() { return this.current; } };
+const preferences=load('shared/bot-preferences',{'./row-selection':load('shared/row-selection')});
 const { SettingsService, botEventStatus } = load('server/modules/inspection/settings.service', {
-  '@server/database/schema': {}, '@lark-apaas/fullstack-nestjs-core': { PG_DATABASE:'offline' },
+  '@server/database/schema': {appSetting:{settingKey:'key'}}, '@lark-apaas/fullstack-nestjs-core': { PG_DATABASE:'offline' },
   '@shared/api.interface': load('shared/api.interface'),
-  './runtime-policy': { parseRuntime: () => ({mode:'gray'}) },
+  './runtime-policy': { parseRuntime: () => ({mode:'gray',revision}), RUNTIME_KEY:'runtime' },
+  '@shared/bot-preferences':preferences,
   './gray-policy': { adminContext:botContext, recipient:()=>({miaodaUserId:'1',name:'示例管理员'}) },
 });
 
@@ -207,6 +209,29 @@ test('机器人设置经前端、DTO、控制器保存并回显，读取不写�
       await assert.rejects(api.updateSettings(invalid),/Bad Request/);
     }
     assert.equal((await api.updateSettings({botCommandsEnabled:true})).botCommandsEnabled,true);
+    const defaults=preferences.defaultBotPreferences();
+    assert.deepEqual(config.botPreferences,defaults);
+    for (const bad of [null,[],{...defaults,menu:false,chat:false},{...defaults,allowAll:'false'},
+       {...defaults,version:-1},{...defaults,unknown:true},{...defaults,ruleLimit:7},
+       ...[[],['0'],['5-1'],['前30行','1-30'],['1-'],['前50001行'],['1','2','3','4','5']].map(shortcuts=>({...defaults,shortcuts}))]){
+      await assert.rejects(api.updateSettings({botPreferences:bad}),e=>e.getStatus()===400);
+    }
+    const custom={...defaults,shortcuts:['2-8','1,9,11'],showVersion:false,ruleLimit:1};
+    await assert.rejects(api.updateSettings({botPreferences:custom,botEnabled:true}),/单独保存/);
+    service.db={transaction:fn=>{
+      let reads=0;
+      return fn({
+        select:()=>({from:()=>({where:()=>({for:async()=> ++reads===1 ? [{}] : [{settingValue:values.bot_interaction_v1}]})})}),
+        insert:()=>({values:row=>({onConflictDoUpdate:async()=>service.setValue(row.settingKey,row.settingValue)})})
+      });
+    }};
+    await assert.rejects(service.updateSettings({botPreferences:custom},{id:'1'},'stale'),/环境已变化/);
+    assert.equal(values.bot_interaction_v1,undefined);
+    const saved=await api.updateSettings({botPreferences:custom});
+    assert.deepEqual(saved.botPreferences,{...custom,version:1});
+    await assert.rejects(api.updateSettings({botPreferences:defaults}),e=>e.getStatus()===409);
+    assert.deepEqual((await service.getSettings()).botPreferences,saved.botPreferences);
+    assert.equal(writes.filter(k=>k==='bot_interaction_v1').length,1);
   }finally{botContext.current=null;}
 });
 

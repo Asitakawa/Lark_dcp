@@ -389,6 +389,7 @@ export class InspectionController {
       followupDays: settings.followupDays,
       followupTime: settings.followupTime,
       followupEnabled: settings.followupEnabled,
+      botPreferences: settings.botPreferences,
       botCommandsEnabled: settings.botCommandsEnabled,
       botEvents: settings.botEvents,
       bot: {
@@ -414,7 +415,7 @@ export class InspectionController {
     await this.settingsService.updateSettings(body, {
       id: req.userContext.userId,
       name: actorOf(req),
-    });
+    }, req.get('x-inspection-revision'));
     return this.settings(req);
   }
 

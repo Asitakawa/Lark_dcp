@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bot, CalendarClock, Check, ChevronRight, CircleAlert, MessageSquare, RefreshCw, Send } from 'lucide-react';
+import { Bot, CalendarClock, PanelsTopLeft, Check, ChevronRight, CircleAlert, MessageSquare, RefreshCw, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { modes } from '@shared/runtime';
 import type { BotEventStatus, SettingsPayload, SettingsUpdateRequest } from '@shared/api.interface';
@@ -15,10 +15,12 @@ import { Switch } from '../../components/ui/switch';
 import { useBotTest, useSettings, useUpdateSettings } from '../../hooks/useInspection';
 import { getApiErrorMessage } from '../../lib/api-error';
 import { formatDateTime } from '../../utils/format';
+import { checkBotPreferences, type BotPreferences } from '@shared/bot-preferences';
+import CardDesigner from './CardDesigner';
 import GrayBotSourceCard from '../Scan/components/GrayBotSourceCard';
 
 const tabs = [
-  ['commands', '机器人点检', Bot], ['notifications', '结果通知', MessageSquare], ['schedule', '定时与催办', CalendarClock],
+  ['commands', '机器人点检', Bot], ['cards', '卡片定制', PanelsTopLeft], ['notifications', '结果通知', MessageSquare], ['schedule', '定时与催办', CalendarClock],
 ] as const;
 const slots = Array.from({ length: 48 }, (_, i) => String(Math.floor(i / 2)).padStart(2, '0') + (i % 2 ? ':30' : ':00'));
 type Change = { title: string; note: string; patch: SettingsUpdateRequest };
@@ -87,6 +89,8 @@ function Config({settings:s, tab}: {settings: SettingsPayload; tab: typeof tabs[
   const update = useUpdateSettings();
   const test = useBotTest();
   const [change, setChange] = useState<Change | null>(null);
+  const [scopeCard, setScopeCard] = useState(true);
+  const grid = 'grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]';
   const paused = mode==='stopped';
   const pending = update.isPending || test.isPending;
   const locked = !admin || paused || pending;
@@ -104,6 +108,22 @@ function Config({settings:s, tab}: {settings: SettingsPayload; tab: typeof tabs[
       <Switch aria-label={label} checked={checked} disabled={locked || disabled} onCheckedChange={value=>
         setChange({title:(value?'开启':'关闭')+'「'+label+'」',note,patch:{[key]:value}})} />
     </Row>;
+  const prefs = s.botPreferences;
+  const entrance = (key: 'chat'|'menu', label:string, note:string) => {
+    if (!prefs) return null;
+    const value = !prefs[key];
+    const next = { ...prefs, [key]: value };
+    const error = checkBotPreferences(next);
+    return <Row label={label} note={error && s.botCommandsEnabled ? error : note}>
+      <Switch aria-label={label} checked={prefs[key]} disabled={locked || !s.botCommandsEnabled || !!error}
+        onCheckedChange={()=>setChange({title:(value?'开启':'关闭')+'「'+label+'」',
+          note:note + ' 所有环境共用，旧范围卡失效，需重新打开。',patch:{botPreferences:next}})}/>
+    </Row>;
+  };
+  const examples = [['点检','打开范围卡片'],
+    ...(prefs?.customRows === false ? prefs.shortcuts.map(x=>['点检 '+x,'快捷范围']) :
+      [['点检 2-8','直接检查连续行'],['点检 1,9,11','直接检查指定行']]),
+    ...(prefs?.allowAll === false ? [] : [['点检全表','检查全部行']])];
   const runTest = () => test.mutate(undefined, {
     onSuccess:r=>r.success ? toast.success('已发送本人测试通知') : toast.error(r.errorMessage || '发送未成功'),
     onError:e=>toast.error(getApiErrorMessage(e,'发送结果未知，请先核对私聊记录')),
@@ -115,13 +135,23 @@ function Config({settings:s, tab}: {settings: SettingsPayload; tab: typeof tabs[
       <CircleAlert className="mt-0.5 size-4 shrink-0"/><span>{notice} {paused && <Link to="/runtime" className="underline">运行环境</Link>}
       {!paused && tab!=='notifications' && <Link to="/bot?tab=notifications" className="underline">检查通知设置</Link>}</span>
     </div>}
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+    <div className={tab==='cards' ? grid : 'hidden'}>
+      {prefs ? <CardDesigner key={prefs.version} prefs={prefs} locked={locked} mode={modes[mode]} scope={scopeCard} setScope={setScopeCard}
+        onSave={next=>setChange({ title:'保存卡片设置', note:'范围选择卡和结果汇总卡将按当前配置生成。所有环境共用，旧范围卡需重新打开。不会触发点检或发送通知。',
+          patch:{botPreferences:next} })}/> : <p role="alert" className="text-sm text-status-warn">当前服务端还不支持卡片定制，请核对版本后刷新。</p>}
+    </div>
+    {tab!=='cards' && <div className={grid}>
       {tab==='commands' ? <>
         <div className="min-w-0 space-y-4">
           <SectionCard title="点检工具机器人" actions={<Link className="inline-flex items-center gap-1 text-xs text-primary" to="/runtime">{modes[mode]}<ChevronRight size={13}/></Link>}>
             {typeof s.botCommandsEnabled==='boolean' ? flag('botCommandsEnabled','允许机器人点检',s.botCommandsEnabled,
               '所有环境共用。关闭后忽略菜单、私聊及旧卡片指令。后台和定时任务不受影响。')
               : <p role="alert" className="text-xs text-status-warn">服务端尚不支持指令开关，请刷新或核对版本。</p>}
+            {entrance('menu','菜单入口','点击飞书机器人菜单「开始点检」打开范围选择卡。')}
+            {entrance('chat','私聊指令','接受管理员的点检指令。群聊消息始终忽略。')}
+            {prefs && <Link to="/bot?tab=cards" className="my-3 flex items-center gap-2 rounded-lg border border-primary/15 bg-accent/60 p-3 text-[13px] text-primary hover:bg-accent">
+              <PanelsTopLeft size={16}/><strong>定制点检卡片</strong><span className="ml-auto text-xs">{prefs.shortcuts.length} 个快捷范围</span><ChevronRight size={14}/>
+            </Link>}
             <div className="mt-1 grid grid-cols-2 gap-2">
               <Link to="/bot?tab=notifications" className="rounded-lg bg-muted p-3 hover:bg-accent">
                 <span className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground"><MessageSquare size={14}/>结果通知</span>
@@ -150,9 +180,9 @@ function Config({settings:s, tab}: {settings: SettingsPayload; tab: typeof tabs[
             </div>
           </SectionCard>
           <SectionCard title="飞书私聊指令" description="仅管理员可用。行号按源表读取顺序计算。">
-            {[['点检','打开范围卡片'],['点检 2-8','直接检查连续行'],['点检 1,9,11','直接检查指定行'],['点检全表','检查全部行']].map(([cmd,note])=>
+            {prefs?.chat === false || !s.botCommandsEnabled || paused ? <p className="text-xs text-muted-foreground">当前不响应私聊点检指令。</p> : examples.map(([cmd,note])=>
               <div key={cmd} className="flex items-center justify-between gap-2 py-1.5 text-xs">
-                <code className="rounded bg-accent px-2 py-1 text-primary">{cmd}</code><span className="text-muted-foreground">{note}</span>
+                <code className="min-w-0 break-all rounded bg-accent px-2 py-1 text-primary">{cmd}</code><span className="shrink-0 text-muted-foreground">{note}</span>
               </div>)}
           </SectionCard>
         </div>
@@ -182,7 +212,7 @@ function Config({settings:s, tab}: {settings: SettingsPayload; tab: typeof tabs[
           {s.followupEnabled && !s.scheduleEnabled && <p className="text-xs text-status-warn">需先开启每日点检，自动催办才会执行。</p>}
         </SectionCard>
       </>}
-    </div>
+    </div>}
     <Dialog open={!!change} onOpenChange={open=>{if(!open && !pending) setChange(null);}}>
       <DialogContent className="max-w-md">
         <DialogTitle>{change?.title}</DialogTitle><DialogDescription>{change?.note}</DialogDescription>

@@ -19,6 +19,7 @@ async function check(browser,width,mode,role){
   page.setDefaultTimeout(5000);
   const fixture=fixtures(), errors=[], writes=[];
   const cfg={...structuredClone(settings),dataSources:[source,formal],botCommandsEnabled:true,
+    botPreferences:{version:0,menu:true,chat:true,allowAll:true,customRows:true,shortcuts:['前30行','前50行','前100行'],ruleLimit:3,showSource:true,showVersion:true},
     ruleEngine:'v2',scheduleTime:'08:30',scheduleInfo:{status:'已关闭',next:'—',tick:'2026-12-29 08:30'},
     botEvents:{connection:{label:'连接成功',at},menu:{label:'范围选择卡片已发送',at}}};
   const gray={options:[source,formal].map(t=>({...t,selectable:true})),selectedKey:null,effectiveEnabled:true,
@@ -46,7 +47,10 @@ async function check(browser,width,mode,role){
       if(key==='settings' && req.method()==='PATCH'){
         if(fail){fail=false;return route.fulfill({status:409,json:{message:'设置已过期'}});}
         for(const [k,v] of Object.entries(body)){
-          if(k==='botEnabled')cfg.bot.enabled=v;
+          if(k==='botPreferences'){
+            assert.equal(v.version,cfg.botPreferences.version);
+            cfg.botPreferences={...v,version:v.version+1};
+          }else if(k==='botEnabled')cfg.bot.enabled=v;
           else if(k==='botPushOnManual')cfg.bot.pushOnManual=v;
           else cfg[k]=v;
         }
@@ -88,6 +92,9 @@ async function check(browser,width,mode,role){
     if(mode==='stopped'){
       assert.ok(await toggle('允许机器人点检').isDisabled());
       assert.ok(await button('发送本人测试通知').isDisabled());
+      await button('卡片定制').click();
+      assert.ok(await button('添加范围').isDisabled());
+      assert.ok(await toggle('允许全表指令').isDisabled());
       await button('定时与催办').click();
       assert.ok(await toggle('每日点检').isDisabled());
     }else{
@@ -114,6 +121,47 @@ async function check(browser,width,mode,role){
         await page.getByText(formal.name,{exact:true}).waitFor();
         assert.equal(await page.locator('#gray-bot-source').count(),0);
       }
+      await flip('菜单入口');
+      assert.ok(await toggle('私聊指令').isDisabled());
+      await flip('菜单入口');
+      await button('卡片定制').click();
+      const first=page.getByLabel('快捷范围 1',{exact:true});
+      await first.fill('1-50');
+      await page.getByText(/其他范围重复/).waitFor();
+      assert.ok(await button('保存卡片').isDisabled());
+      await first.fill('2-8');
+      await toggle('允许全表指令').click();
+      await toggle('允许私聊自定义行号').click();
+      await button('添加范围').click();
+      await page.getByLabel('快捷范围 4',{exact:true}).fill('1,9,11');
+      await button('删除范围 2').click();
+      await button('结果通知').click();await button('卡片定制').click();
+      assert.equal(await first.inputValue(),'2-8');
+      await shot('range-editor');
+      await button('结果汇总卡').click();
+      await button('1 条').click();
+      await toggle('显示数据表名称').click();
+      await toggle('显示规则版本').click();
+      const example=page.getByLabel('卡片预览');
+      assert.doesNotMatch(await example.innerText(),/示例建档申请表|V2-demo|CL-05/);
+      assert.match(await example.innerText(),/IP-02/);
+      await shot('summary-editor');
+      await button('保存卡片').click();await button('取消').click();
+      assert.equal(cfg.botPreferences.ruleLimit,3);
+      await button('保存卡片').click();await button('确认修改').click();
+      await page.getByRole('dialog').waitFor({state:'hidden'});
+      assert.deepEqual(cfg.botPreferences.shortcuts,['2-8','前100行','1,9,11']);
+      assert.equal(cfg.botPreferences.ruleLimit,1);
+      assert.equal(cfg.botPreferences.allowAll,false);
+      assert.equal(await button('结果汇总卡').getAttribute('aria-pressed'),'true');
+      await page.reload();await first.waitFor();
+      assert.equal(await first.inputValue(),'2-8');
+      assert.equal(await toggle('允许全表指令').getAttribute('aria-checked'),'false');
+      await button('还原本卡').click();await button('撤销').click();
+      assert.equal(await first.inputValue(),'2-8');
+      await button('机器人点检').click();
+      await page.getByText('点检 2-8',{exact:true}).waitFor();
+      assert.equal(await page.getByText('点检全表',{exact:true}).count(),0);
       await button('发送本人测试通知').click();
       await page.getByText('已发送本人测试通知',{exact:true}).waitFor();
       assert.deepEqual(writes.at(-1),['POST','bot/test',{}]);
@@ -131,6 +179,9 @@ async function check(browser,width,mode,role){
       assert.equal(await toggle('机器人推送').getAttribute('aria-checked'),'false');
       await button('机器人点检').click();
       assert.ok(await button('发送本人测试通知').isDisabled());
+      await button('卡片定制').click();
+      assert.ok(await button('添加范围').isEnabled());
+      assert.ok(await toggle('允许全表指令').isEnabled());
       await button('结果通知').click();await flip('机器人推送');
       await button('定时与催办').click();
       await page.getByLabel('定时点检执行时刻').selectOption('16:30');

@@ -1,3 +1,4 @@
+import { defaultBotPreferences, rangeHint, rangeLabel, type BotPreferences } from '@shared/bot-preferences';
 import { DeliveryJournal, describeDelivery, dayInShanghai, itemKey, type Entry, type Dispatch } from './delivery';
 import type { DeliveryReport } from '@shared/delivery';
 import { BadRequestException } from '@nestjs/common';
@@ -89,9 +90,10 @@ export class BotPushService {
     private readonly authNPaasService: AuthNPaasService,
   ) {}
 
-  async getBotSettings(): Promise<BotPushSettings> {
+  async getBotSettings(): Promise<BotPushSettings & { preferences: BotPreferences }> {
     const settings = await this.settingsService.getSettings();
     return {
+      preferences: settings.botPreferences ?? defaultBotPreferences(),
       enabled: settings.botEnabled,
       pushOnManual: settings.botPushOnManual,
       receiverUserId: settings.botReceiverUserId,
@@ -129,6 +131,7 @@ export class BotPushService {
         return { success: false, messageId: null, errorMessage: '该批次已推送' };
       }
 
+      const prefs = bot.preferences;
       const readStats = async () => {
         const filter = await liveNotificationFilter(this.db);
         return Promise.all([
@@ -147,7 +150,7 @@ export class BotPushService {
           .where(and(filter, eq(issue.lastScanId, scanId), inArray(issue.status, [...PENDING_STATUSES])))
           .groupBy(issue.ruleCode, issue.ruleName)
           .orderBy(sql`count(*) DESC`, issue.ruleCode, issue.ruleName)
-          .limit(3),
+          .limit(prefs.ruleLimit),
         this.db.selectDistinct({ name: checkResult.sourceTableName }).from(checkResult)
           .where(eq(checkResult.scanId, scanId)).orderBy(checkResult.sourceTableName).limit(4),
         ]);
@@ -178,7 +181,7 @@ export class BotPushService {
         this.field('待修正', `${formatNumber(pendingFix)} 条`),
         this.field('待确认', `${formatNumber(pendingConfirm)} 条`),
       ];
-      const details = ruleRows.map((row) =>
+      const details = ruleRows.slice(0, prefs.ruleLimit).map((row) =>
         `• ${row.code} ${row.name ?? ''} · ${formatNumber(row.total)} 次命中`.trim(),
       );
       const summary = noRows
@@ -197,7 +200,7 @@ export class BotPushService {
           {
             tag: 'div',
             text: { tag: 'lark_md', content: [
-              `**${shanghaiDate(scanRow.finishedAt)} · ${scope || '本次所选数据表'}${sources.length > 3 ? '等' : ''}**`,
+              `**${shanghaiDate(scanRow.finishedAt)} · ${prefs.showSource && scope ? scope + (sources.length > 3 ? '等' : '') : '本次所选数据表'}**`,
               inspectionRulesLabel(scanRow),
             ].join('\n') },
           },
@@ -215,7 +218,7 @@ export class BotPushService {
             { tag: 'hr' },
             { tag: 'div', text: { tag: 'lark_md', content: ['**主要命中规则**', ...details].join('\n') } },
           ] : []),
-          { tag: 'note', elements: [{ tag: 'plain_text', content: `${modes[state.mode]} · 点检汇总 · 规则 ${scanRow.ruleVersion}` }] },
+          { tag: 'note', elements: [{ tag: 'plain_text', content: `${modes[state.mode]} · 点检汇总${prefs.showVersion ? ' · 规则 ' + scanRow.ruleVersion : ''}` }] },
         ],
       };
 
@@ -410,13 +413,14 @@ export class BotPushService {
     state: Runtime,
     tableName: string,
     requestedTest = false,
+    prefs = defaultBotPreferences(),
   ): Promise<BotPushResult> {
     const scopeAction = (label: string, scope: 'all' | 'rows', expression?: string) => ({
       tag: 'button',
       type: scope === 'all' ? 'primary' : 'default',
       text: { tag: 'plain_text', content: label },
       value: {
-        action: 'inspection_scope',
+        action: 'inspection_scope', version: prefs.version,
         scope,
         ...(expression ? { expression } : {}),
         ...(requestedTest ? { table: 'test' } : {}),
@@ -440,17 +444,15 @@ export class BotPushService {
           tag: 'action',
           layout: 'flow',
           actions: [
-            scopeAction('全表', 'all'),
-            scopeAction('前 30 行', 'rows', '前30行'),
-            scopeAction('前 50 行', 'rows', '前50行'),
-            scopeAction('前 100 行', 'rows', '前100行'),
+            ...(prefs.allowAll ? [scopeAction('全表', 'all')] : []),
+            ...prefs.shortcuts.map(expr => scopeAction(rangeLabel(expr), 'rows', expr)),
           ],
         },
         {
           tag: 'div',
           text: {
             tag: 'plain_text',
-            content: '自定义范围可直接私聊发送：点检 2-7、点检 1,9,11 或 点检 第50行之前。',
+            content: rangeHint(prefs, requestedTest),
           },
         },
       ],

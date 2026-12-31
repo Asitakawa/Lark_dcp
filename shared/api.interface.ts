@@ -722,6 +722,7 @@ export interface BotEventStatus {
 }
 
 export interface SettingsPayload {
+  botPreferences?: import('./bot-preferences').BotPreferences;
   botCommandsEnabled: boolean;
   botEvents: { connection: BotEventStatus | null; menu: BotEventStatus | null };
   ruleEngine: RuleEngine;
@@ -748,6 +749,7 @@ export interface SettingsPayload {
 }
 
 export interface SettingsUpdateRequest {
+  botPreferences?: import('./bot-preferences').BotPreferences;
   baselineDate?: string;
   scheduleEnabled?: boolean;
   scheduleTime?: string;
